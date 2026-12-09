@@ -242,7 +242,7 @@ def send(ip, image):
 
 def debug(ip):
     board = Board(ip)
-    for base in (0x0DF00000,):
+    for base in (0x0DF00000, 0x0DFF0000):          # 0x0DFF0000: Initial D Ver. 3 (make_image.py, vc_base)
         if board.peek(base) != VC_MAGIC:
             print('no hay lector virtual en', hex(base))
             continue

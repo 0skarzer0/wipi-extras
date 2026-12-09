@@ -28,6 +28,9 @@ En la Raspberry, desde la raíz de este repo: `sudo ./install.sh vcard`.
 - Copia `vcard_pi.py` a `/sbin/piforce/`.
 - Cambia en `/sbin/piforce/wipiloader.py` las líneas que envían el juego (`patch_wipiloader.py`). Guarda una copia del
   fichero anterior en `wipiloader.py.orig_vcard`.
+- Cambia el menú en pantalla (`dm_netboot/scripts/netdimm_menu.py`, `patch_netdimm_menu.py`): mete la tarjeta en la
+  imagen ya descomprimida, sin copiarla (la Pi 3 va justa de RAM), y arranca el vigilante tras enviar el juego. Si se
+  instala también `osm`, primero `osm` y luego `vcard`.
 - Vale para el `wipiloader.py` original y para el que ya cambió `install.sh vmu`. Si se quieren las dos cosas, primero
   `vmu` y luego `vcard` (`install.sh all` lo hace en ese orden).
 - Las imágenes que no son `*_vcard*` se envían exactamente como antes.
@@ -35,12 +38,13 @@ En la Raspberry, desde la raíz de este repo: `sudo ./install.sh vcard`.
 La imagen se hace en el PC con `naomi-ct-patches/card-reader/make_image.py`. Los juegos admitidos son los de su lista
 `GAMES`.
 
+Para que el juego salga en la web y en el menú, su fila en `romsinfo.csv`. Al arrancar, WiPi copia
+`/boot/config/romsinfo.csv` encima de `/var/www/html/csv/romsinfo.csv`: hay que poner la fila en los dos.
+
 ## Estado
 
-- **Initial D Arcade Stage (Export, Rev A):** crear, guardar, leer y actualizar la tarjeta, probado en placa
-  (2026-12-08). Se cargó con `vcard_pi.py send` por SSH.
-- **Carga desde la web del WiPi (`wipiloader.py`):** hecha y probada en el PC con un `wipiloader.py` simulado. Falta
-  probarla en la Pi.
-- **Carga desde el menú en pantalla (`netdimm_menu`):** sin hacer. Ese menú envía el juego él mismo, sin pasar por
-  `wipiloader.py`, así que un juego `_vcard` cargado desde ahí arranca sin tarjeta.
-- **Initial D Ver. 2 y Ver. 3:** en estudio.
+- **Initial D 1, Ver. 2 y Ver. 3 (Export):** crear, guardar, leer y actualizar la tarjeta, probado en placa cargando
+  desde la web del WiPi (2026-12-09). Imágenes `initiald_exp_reva_vcard`, `initiald2_exp_vcard` e
+  `initiald3_exp_vcard` (`.bin.gz`), con los controles del mueble Crazy Taxi.
+- **Carga desde el menú en pantalla (`netdimm_menu`):** hecha e instalada; probada solo en el PC (inyección sobre la
+  imagen en memoria y el parche sobre una copia del menú de la Pi). Falta probarla en placa.

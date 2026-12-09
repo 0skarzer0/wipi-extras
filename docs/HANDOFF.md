@@ -28,7 +28,7 @@ Para retomar el trabajo en otra sesión (Claude u otra persona).
   PNG nuevos se llaman `dc-<juego>.png` en `/boot/config/images`; copias de los CSV en `romsinfo.csv.bak_osmfotos`.
   El usuario pidió capturas de gameplay, no logos; el resto de juegos (NAOMI/Atomiswave) conservan los logos del WiPi.
 - **vmu:** instalado en las dos Raspberry (desde dc2naomi, 2026-11-10); los scripts de aquí son idénticos.
-- **initiald-cards:** `vcard_pi.py` (copia de `naomi-ct-patches/card-reader/`) y `patch_wipiloader.py` (`install.sh vcard`): las imágenes `*_vcard*` se envían con su `.card`. Hecho el 2026-12-09 con las dos Pi apagadas: probado solo en el PC con un `wipiloader.py` simulado; falta instalarlo y probarlo en la .251. Falta también el menú en pantalla (`netdimm_menu` envía el juego él mismo).
+- **initiald-cards:** instalado en la .251 (`install.sh vcard`: `wipiloader.py` y `netdimm_menu.py`). Initial D 1, 2 y 3 con tarjeta probados en placa cargando desde la web (2026-12-09). Falta probar la carga desde el menú en pantalla. `vcard_pi.py` es copia de `naomi-ct-patches/card-reader/`: si cambia allí, copiarlo aquí y a `/sbin/piforce/`.
 
 ## Trampas aprendidas
 
