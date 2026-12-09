@@ -8,7 +8,7 @@ originales, y se pueden deshacer.
 |---|---|---|
 | [`osm-fotos/`](osm-fotos/README.md) | El menú en pantalla (OSM) enseña la foto del juego seleccionado, la misma de la web del WiPi; con receta para poner capturas a los juegos que no tienen | Probado en placa (NAOMI 2, mueble Crazy Taxi) |
 | [`vmu/`](vmu/README.md) | Los juegos de Dreamcast convertidos con [dc2naomi](https://github.com/0skarzer0/dc2naomi) guardan su Visual Memory en un fichero `.vmu` junto a la imagen | En uso en dos Raspberry |
-| [`initiald-cards/`](initiald-cards/README.md) | Emulación de las tarjetas de Initial D | Por empezar |
+| [`initiald-cards/`](initiald-cards/README.md) | Tarjetas de Initial D en ficheros (lector virtual), carga desde la web del WiPi | Initial D 1 probado en placa; falta probar la carga desde la web y hacer el menú en pantalla |
 
 - `tools/mant/`: auditoría y limpieza de ROMs y `romsinfo.csv`.
 - `fixes/`: arreglos de WiPi (p. ej. "Communication Error!" por varias instancias del menú).

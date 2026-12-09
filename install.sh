@@ -3,9 +3,11 @@
 #
 #   sudo ./install.sh osm        menú en pantalla con la foto del juego
 #   sudo ./install.sh vmu        Visual Memory de los juegos dc2naomi en ficheros .vmu
-#   sudo ./install.sh all        las dos cosas
+#   sudo ./install.sh vcard      tarjetas de Initial D (lector virtual) en ficheros .card
+#   sudo ./install.sh all        las tres cosas
 #   sudo ./install.sh undo-osm   vuelve al menú y al netdimm_menu.py originales
 #   sudo ./install.sh undo-vmu   vuelve al wipiloader.py original (los scripts se quedan, sin usarse)
+#   sudo ./install.sh undo-vcard vuelve al wipiloader.py de antes de vcard
 #
 # Se puede repetir sin miedo (por ejemplo tras actualizar WiPi): guarda los originales solo la primera vez.
 set -e
@@ -48,6 +50,18 @@ install_vmu() {
     python3 -m py_compile "$PIFORCE/wipiloader.py"
 }
 
+install_vcard() {
+    echo "== Tarjetas de Initial D en ficheros"
+    cp initiald-cards/vcard_pi.py "$PIFORCE/"
+    python3 initiald-cards/patch_wipiloader.py "$PIFORCE/wipiloader.py"
+    python3 -m py_compile "$PIFORCE/wipiloader.py"
+}
+
+undo_vcard() {
+    echo "== wipiloader.py de antes de vcard"
+    [ -e "$PIFORCE/wipiloader.py.orig_vcard" ] && cp -p "$PIFORCE/wipiloader.py.orig_vcard" "$PIFORCE/wipiloader.py" && echo "restaurado"
+}
+
 undo_vmu() {
     echo "== wipiloader.py original"
     [ -e "$PIFORCE/wipiloader.py.orig" ] && cp -p "$PIFORCE/wipiloader.py.orig" "$PIFORCE/wipiloader.py" && echo "restaurado"
@@ -56,9 +70,11 @@ undo_vmu() {
 case "$1" in
     osm) install_osm ;;
     vmu) install_vmu ;;
-    all) install_osm; install_vmu ;;
+    vcard) install_vcard ;;
+    all) install_osm; install_vmu; install_vcard ;;
     undo-osm) undo_osm ;;
     undo-vmu) undo_vmu ;;
-    *) sed -n 2,12p "$0"; exit 1 ;;
+    undo-vcard) undo_vcard ;;
+    *) sed -n 2,14p "$0"; exit 1 ;;
 esac
 echo "Hecho."
