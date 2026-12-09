@@ -44,7 +44,7 @@ def log(*a):
 
 def find_block(raw):
     """(offset en la imagen del bloque vcard, cabecera) o (0, None)."""
-    if raw[:5].upper() != b'NAOMI' or len(raw) < 0x400:
+    if bytes(raw[:5]).upper() != b'NAOMI' or len(raw) < 0x400:
         return 0, None
     for i in range(8):
         o, d, s = struct.unpack_from('<3I', raw, 0x360 + 12 * i)
@@ -74,7 +74,7 @@ def save_card(path, card):
 
 
 def inject(raw, card):
-    """Mete la tarjeta en la imagen (bytearray). Devuelve la dirección de RAM de vc_card, o 0."""
+    """Mete la tarjeta en la imagen (bytearray o memoryview escribible). Devuelve la dirección de RAM de vc_card, o 0."""
     off, hdr = find_block(raw)
     if not off:
         return 0
@@ -185,27 +185,59 @@ def stop(ip):
         log('última mirada:', e)
 
 
-def send(ip, image):
-    from arcadeutils import FileBytes
-    from netdimm import NetDimm, NetDimmVersionEnum
-    stop(ip)
-    raw = bytearray(subprocess.run(['pigz', '-cd', '-p', '8', image], stdout=subprocess.PIPE, check=True).stdout)
-    path = (image[:-len('.bin.gz')] if image.endswith('.bin.gz') else image) + '.card'
+def card_path(image):
+    return (image[:-len('.bin.gz')] if image.endswith('.bin.gz') else image) + '.card'
+
+
+def prepare(image, raw):
+    """Mete en la imagen ya descomprimida (raw) la tarjeta de su .card. Devuelve (archivo .card, dirección) o None."""
+    path = card_path(image)
     card = load_card(path)
     if card is None and os.path.exists(path):
         os.replace(path, path + '.bad')
         log(path, 'no tiene 207 bytes: renombrada a .bad')
     card_addr = inject(raw, card)
-    if card_addr:
-        log('enviando', image, 'con', path if card else '(sin tarjeta)')
+    if not card_addr:
+        return None
+    log('enviando', image, 'con', path if card else '(sin tarjeta)')
+    return path, card_addr
+
+
+def start_watch(ip, vcard):
+    path, card_addr = vcard
+    subprocess.Popen([sys.executable, os.path.abspath(__file__), 'watch', ip, path, hex(card_addr)],
+                     stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                     start_new_session=True)
+
+
+def menu_prepare(ip, image, fp):
+    """Para netdimm_menu: fp es el io.BytesIO con la imagen descomprimida; la tarjeta se mete sin copiarla.
+    El vigilante anterior ya no tiene a quién mirar (en la placa está el menú): se para sin última mirada."""
+    try:
+        with open(state_file(ip)) as f:
+            os.kill(int(f.read().split()[0]), signal.SIGKILL)
+        os.remove(state_file(ip))
+    except (OSError, ValueError):
+        pass
+    buf = fp.getbuffer()
+    try:
+        return prepare(image, buf)
+    finally:
+        buf.release()
+
+
+def send(ip, image):
+    from arcadeutils import FileBytes
+    from netdimm import NetDimm, NetDimmVersionEnum
+    stop(ip)
+    raw = bytearray(subprocess.run(['pigz', '-cd', '-p', '8', image], stdout=subprocess.PIPE, check=True).stdout)
+    vcard = prepare(image, raw)
     with io.BytesIO(bytes(raw)) as fp:
         netdimm = NetDimm(ip, version=NetDimmVersionEnum.VERSION_4_01, log=print)
         netdimm.send(FileBytes(fp), None, disable_crc_check=True)
         netdimm.reboot()
-    if card_addr:
-        subprocess.Popen([sys.executable, os.path.abspath(__file__), 'watch', ip, path, hex(card_addr)],
-                         stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-                         start_new_session=True)
+    if vcard:
+        start_watch(ip, vcard)
 
 
 def debug(ip):

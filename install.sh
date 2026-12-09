@@ -7,7 +7,7 @@
 #   sudo ./install.sh all        las tres cosas
 #   sudo ./install.sh undo-osm   vuelve al menú y al netdimm_menu.py originales
 #   sudo ./install.sh undo-vmu   vuelve al wipiloader.py original (los scripts se quedan, sin usarse)
-#   sudo ./install.sh undo-vcard vuelve al wipiloader.py de antes de vcard
+#   sudo ./install.sh undo-vcard vuelve al wipiloader.py y al netdimm_menu.py de antes de vcard
 #
 # Se puede repetir sin miedo (por ejemplo tras actualizar WiPi): guarda los originales solo la primera vez.
 set -e
@@ -55,11 +55,14 @@ install_vcard() {
     cp initiald-cards/vcard_pi.py "$PIFORCE/"
     python3 initiald-cards/patch_wipiloader.py "$PIFORCE/wipiloader.py"
     python3 -m py_compile "$PIFORCE/wipiloader.py"
+    python3 initiald-cards/patch_netdimm_menu.py "$NB/scripts/netdimm_menu.py"
+    python3 -m py_compile "$NB/scripts/netdimm_menu.py"
 }
 
 undo_vcard() {
     echo "== wipiloader.py de antes de vcard"
     [ -e "$PIFORCE/wipiloader.py.orig_vcard" ] && cp -p "$PIFORCE/wipiloader.py.orig_vcard" "$PIFORCE/wipiloader.py" && echo "restaurado"
+    [ -e "$NB/scripts/netdimm_menu.py.orig_vcard" ] && cp -p "$NB/scripts/netdimm_menu.py.orig_vcard" "$NB/scripts/netdimm_menu.py" && echo "restaurado el menú"
 }
 
 undo_vmu() {
@@ -71,7 +74,7 @@ case "$1" in
     osm) install_osm ;;
     vmu) install_vmu ;;
     vcard) install_vcard ;;
-    all) install_osm; install_vmu; install_vcard ;;
+    all) install_osm; install_vmu; install_vcard ;;   # vcard después de osm: los dos tocan el menú
     undo-osm) undo_osm ;;
     undo-vmu) undo_vmu ;;
     undo-vcard) undo_vcard ;;
