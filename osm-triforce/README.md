@@ -23,6 +23,7 @@ ajustes). Lo que en NAOMI hace libnaomi, aquí lo hace una capa propia:
 | `tools/empaquetar.py` | DOL → imagen de DIMM Type 1 (con las herramientas del MAME de Triforce, que no están en este repo) |
 | `tools/menu_data.py` | Añade a la imagen la lista de juegos, los ajustes y las fotos, en big-endian |
 | `pi/triforce_menu.py` | En la Pi: hace la lista, manda el menú, atiende sus mensajes y, al elegir, lanza el juego con `wipiloader.py` |
+| `pi/csv_triforce.py` | Deja `romsinfo.csv` listo: activa los 5 juegos de Triforce de WiPi y añade el MAME y el F-Zero GX con sus fotos (`pi/imagenes/`) |
 | `pi/patch_netdimm_menu.py` | Gancho en `netdimm_menu.py` de WiPi: si la DIMM es `Sega Triforce`, pasa a `triforce_menu.py` |
 
 ### Dónde están los datos
@@ -68,6 +69,12 @@ sudo ./install.sh triforce        # copia el menú y los scripts, y pone el ganc
 sudo ./install.sh undo-triforce   # quita solo el gancho
 ```
 
+`install.sh triforce` también pasa `pi/csv_triforce.py --apply`, que toca las dos copias de `romsinfo.csv`: pone
+`enabled = Yes` en F-Zero AX, Mario Kart Arcade GP 1 y 2 y Virtua Striker 2002 y 4. Además añade o completa las
+filas `tf-mame2003_triforce.bin.gz` y `tf-fzerogx_triforce.bin.gz`. Solo cambia esas filas y guarda antes una copia
+`*.bak_osmtf`. Al final avisa de los juegos sin fichero en `/boot/roms` y de los `tf-*.bin.gz` que no tienen fila
+(por si un juego tiene otro nombre de fichero). Sin `--apply` solo enseña lo que haría.
+
 Ojo: `undo-osm` vuelve al `netdimm_menu.py` original y quita también el gancho; después, `install.sh triforce` otra
 vez. Sin comprobar todavía: que el lanzador del menú de WiPi (`menulauncher.py`) arranque `netdimm_menu.py` también
 para las DIMM de Triforce.
@@ -99,6 +106,8 @@ python -I tools/menu_data.py build/menu-base.bin build/menu-prueba.bin \
 
 En Dolphin (modo Triforce), con el caché de texturas en "seguro" (`SafeTextureCacheColorSamples = 0` en `GFX.ini`):
 si no, Dolphin no ve las letras nuevas que se añaden a una hoja ya usada y faltan letras. En la placa no pasa.
+Visto en Dolphin: la primera foto que se carga al arrancar a veces sale cortada por abajo; las siguientes salen
+enteras. Parece cosa del caché de texturas de Dolphin; vigilarlo en la placa.
 Sin Raspberry, elegir un juego (o el arranque al azar tras un rato) acaba en "Communication Error!", como en NAOMI.
 
 ## Agradecimientos
@@ -109,3 +118,5 @@ Sin Raspberry, elegir un juego (o el arranque al azar tras un rato) acaba en "Co
   las fotos.
 - **devkitPro** (devkitPPC, libogc) y las bibliotecas FreeType, libpng, zlib, bzip2 y Brotli; fuente DejaVu Sans.
 - **cdmn1/triforce-ikrg**: el empaquetador de imágenes netboot de Triforce.
+- **[libretro-thumbnails](https://github.com/libretro-thumbnails)**: la pantalla de título de F-Zero GX
+  (`pi/imagenes/tf-fzerogx.png`).

@@ -78,6 +78,8 @@ install_triforce() {
     cp osm-triforce/pi/triforce_menu.py osm-triforce/tools/menu_data.py osm-triforce/tools/assets.py "$NB/scripts/"
     python3 osm-triforce/pi/patch_netdimm_menu.py "$NB/scripts/netdimm_menu.py"
     python3 -m py_compile "$NB/scripts/netdimm_menu.py" "$NB/scripts/triforce_menu.py" "$NB/scripts/menu_data.py"
+    # Juegos de Triforce activos en romsinfo.csv, más el MAME y el F-Zero GX, con sus fotos.
+    python3 osm-triforce/pi/csv_triforce.py --apply
 }
 
 undo_triforce() {
