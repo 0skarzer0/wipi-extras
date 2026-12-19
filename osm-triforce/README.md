@@ -72,6 +72,19 @@ Ojo: `undo-osm` vuelve al `netdimm_menu.py` original y quita también el gancho;
 vez. Sin comprobar todavía: que el lanzador del menú de WiPi (`menulauncher.py`) arranque `netdimm_menu.py` también
 para las DIMM de Triforce.
 
+## Pruebas en la placa (en este orden)
+
+1. **Al encender sale el menú y deja elegir juego.** DIMM marcada `Sega Triforce`, `install.sh triforce` y el arranque
+   en modo menú como en NAOMI. Si no sale: mirar si `menulauncher.py` lanza `netdimm_menu.py` para esa DIMM y el
+   registro `/var/log/triforce_menu.log`.
+2. **Al elegir, arranca el juego.** Mirar la línea gris al elegir: si `peek`/`poke` suben, la Pi y el menú se
+   hablan; si se quedan a 0, el buzón no recibe los mensajes (hipótesis de `+4` equivocada o la NetDIMM no los pasa).
+   Si llega el aviso pero el juego no carga, revisar el reinicio y `/var/log/wipiloader.log`.
+3. **Al apagar y encender vuelve el menú** (`netdimm_menu.py --persistent`, como en NAOMI).
+4. **Secundario: cargar otro juego desde la web mientras se juega** a uno de Triforce. Es lo de siempre de WiPi, no
+   depende de este menú; con algunos juegos (Mario Kart GP) la Triforce solo lo acepta en el logo o en el menú de
+   test; si pasa, probar el relé (`relaymode`).
+
 ## Compilar y probar
 
 Hace falta devkitPPC con libogc y los portlibs `ppc-freetype`, `ppc-libpng`, `ppc-bzip2`, `ppc-brotli`, `ppc-zlib`
