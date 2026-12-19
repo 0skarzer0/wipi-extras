@@ -89,7 +89,8 @@ para las DIMM de Triforce.
    Si llega el aviso pero el juego no carga, revisar el reinicio y `/var/log/wipiloader.log`.
    Para Mario Kart Arcade GP 1 y 2: como en la Type 3, hay que desactivar en su menú de test la cámara, el force
    feedback y el lector de tarjetas, o no arrancan (aviso de quienes los pasaron a Type 1, arcade-projects,
-   24-dic-2020).
+   24-dic-2020). Camino en el test: Game Options > Enter Game Test > Camera OFF; opcional, Game Mode "Non Card
+   Game". La cuenta atrás de 60 s del juego en red se salta pulsando cualquier botón.
 3. **Al apagar y encender vuelve el menú** (`netdimm_menu.py --persistent`, como en NAOMI).
 4. **Secundario: cargar otro juego desde la web mientras se juega** a uno de Triforce. Es lo de siempre de WiPi, no
    depende de este menú; con algunos juegos (Mario Kart GP) la Triforce solo lo acepta en el logo o en el menú de
