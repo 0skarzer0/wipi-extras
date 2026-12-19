@@ -61,7 +61,9 @@ Para retomar el trabajo en otra sesión (Claude u otra persona).
 - Que dc2naomi tome los scripts de la VMU de aquí, para no tener dos copias.
 - Tarjetas de Initial D.
 - Menú en pantalla para Triforce con el mismo CSV: estudio previo en [menu-triforce.md](menu-triforce.md)
-  (2026-12-19). Primer paso: probar peek/poke desde la Pi con el MAME de Triforce en marcha.
+  (2026-12-19). Menú portado en [`osm-triforce/`](../osm-triforce/README.md): funciona en Dolphin, sin probar en
+  placa. Siguiente: en la placa, ver con su línea de diagnóstico si llegan los peek/poke de la Pi al buzón; luego el
+  parche de la Pi (tipo de DIMM `Sega Triforce` → este menú, datos con `menu_data.py`).
 
 ## 2026-11-19: previews para todos
 Ver `osm-fotos/imagenes/README.md` (sección "Previews de TODOS los juegos"). Estado: .250 170/170 y .251 54/54 con foto, salvo

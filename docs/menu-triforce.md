@@ -63,6 +63,7 @@ Pi solo se puede probar en la placa. En Dolphin sí se puede probar el menú (v�
    devkitPPC/libogc, con una capa que sustituya lo de libnaomi por lo del frontend del MAME: vídeo GX, JVS por SI,
    lectura de la DIMM por DI (sección de ajustes y fotos), buzón para los peek/poke y para el reinicio, ajustes sin
    EEPROM. Probar en Dolphin.
+   **Hecho (2026-12-19): [`osm-triforce/`](../osm-triforce/README.md), funciona en Dolphin; sin probar en placa.**
 3. **Pi:** parche para `menulauncher.py`/`netdimm_menu.py`: leer el tipo de la DIMM en `dimms.csv`; si es
    `Sega Triforce`, mandar el menú de Triforce y filtrar `romsinfo.csv` por ese sistema. NAOMI sigue igual. Con
    `install.sh` y deshacer, como `osm`.

@@ -4,7 +4,10 @@
 #include "common.h"
 #include "config.h"
 
+// osm-triforce compiles this file with its own location (the settings are read from the DIMM into RAM).
+#ifndef CONFIG_MEMORY_LOCATION
 #define CONFIG_MEMORY_LOCATION 0x0D000000
+#endif
 #define GAMES_POINTER_LOC 0
 #define GAMES_COUNT_LOC 4
 #define ENABLE_ANALOG_LOC 8
