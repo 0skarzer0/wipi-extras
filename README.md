@@ -8,7 +8,7 @@ originales, y se pueden deshacer.
 |---|---|---|
 | [`osm-fotos/`](osm-fotos/README.md) | El menú en pantalla (OSM) enseña la foto del juego seleccionado, la misma de la web del WiPi; con receta para poner capturas a los juegos que no tienen | Probado en placa (NAOMI 2, mueble Crazy Taxi) |
 | [`vmu/`](vmu/README.md) | Los juegos de Dreamcast convertidos con [dc2naomi](https://github.com/0skarzer0/dc2naomi) guardan su Visual Memory en un fichero `.vmu` junto a la imagen | En uso en dos Raspberry |
-| [`osm-triforce/`](osm-triforce/README.md) | El mismo menú en pantalla, compilado para la Triforce, con la misma lista y fotos | Funciona en Dolphin; falta la parte de la Pi y probar en placa |
+| [`osm-triforce/`](osm-triforce/README.md) | El mismo menú en pantalla, compilado para la Triforce, con la misma lista y fotos | Funciona en Dolphin; parte de la Pi (`install.sh triforce`) probada en el PC; falta probar en placa |
 | [`initiald-cards/`](initiald-cards/README.md) | Tarjetas de Initial D en ficheros (lector virtual), carga desde la web y el menú del WiPi | Initial D 1, 2 y 3 probados en placa desde la web; falta probar el menú en pantalla |
 
 - `tools/mant/`: auditoría y limpieza de ROMs y `romsinfo.csv`.

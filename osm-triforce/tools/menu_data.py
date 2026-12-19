@@ -36,7 +36,7 @@ def align(v, a=32):
 def config_bytes(games_count, settings, thumbs_offset=0, fallback_len=0, games_len=0):
     """config_t en big-endian. settings: dict con las claves de netdimm_menu.py (valores por defecto como WiPi)."""
     s = dict(enable_analog=0, debug=0, boot_selection=0, region=0, use_filenames=0, disable_sound=0,
-             joy1=(0x80, 0x80, 0x80, 0x80, 0x80, 0x80), joy2=(0x80, 0x80, 0x80, 0x80, 0x80, 0x80),
+             joy1=(0x80, 0x80, 0x50, 0xB0, 0x50, 0xB0), joy2=(0x80, 0x80, 0x50, 0xB0, 0x50, 0xB0),
              force_players=0)
     s.update(settings or {})
     j1, j2 = s["joy1"], s["joy2"]

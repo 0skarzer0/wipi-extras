@@ -67,4 +67,5 @@ Pi solo se puede probar en la placa. En Dolphin sí se puede probar el menú (v�
 3. **Pi:** parche para `menulauncher.py`/`netdimm_menu.py`: leer el tipo de la DIMM en `dimms.csv`; si es
    `Sega Triforce`, mandar el menú de Triforce y filtrar `romsinfo.csv` por ese sistema. NAOMI sigue igual. Con
    `install.sh` y deshacer, como `osm`.
+   **Hecho (2026-12-19): `install.sh triforce`; probado en el PC con NetDIMM simulada, sin probar en la Pi.**
 4. Fotos y modo attract como en NAOMI.

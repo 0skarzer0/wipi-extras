@@ -1,0 +1,284 @@
+#!/usr/bin/env python3
+"""Menu en pantalla de WiPi para la Triforce (wipi-extras/osm-triforce).
+
+netdimm_menu.py (parcheado por patch_netdimm_menu.py) pasa aqui, con los mismos argumentos, cuando la DIMM esta
+marcada como "Sega Triforce" en dimms.csv. Hace lo mismo que netdimm_menu.py para NAOMI, con estas diferencias:
+
+- La lista son las filas de romsinfo.csv del sistema "Sega Triforce" (activas y con el fichero en la carpeta).
+- La imagen del menu es la de Triforce (menu-base.bin); lista, ajustes y fotos van al final, en big-endian
+  (menu_data.py). Los datos que manda el menu (indice elegido, ajustes) tambien vienen en big-endian.
+- Al elegir un juego no lo manda este script: llama a wipiloader.py como la web, para que haya emulador de tarjetas,
+  OpenJVS, OpenFFB, VMU, etc. igual que al cargarlo desde la web.
+- Sin ajustes por juego (EEPROM y parches de NAOMI): el menu los pide y se le contesta que no hay.
+
+Uso (lo lanza netdimm_menu.py): triforce_menu.py IP ROMDIR [--persistent] [--verbose] [...]
+"""
+import argparse
+import csv
+import os
+import struct
+import subprocess
+import sys
+import time
+
+import yaml
+from netdimm import NetDimm, NetDimmException, Message, send_message, receive_message, MESSAGE_HOST_STDOUT, MESSAGE_HOST_STDERR
+
+HERE = os.path.dirname(os.path.realpath(__file__))
+sys.path.insert(0, HERE)
+import menu_data  # noqa: E402
+
+ROOT = os.path.realpath(os.path.join(HERE, ".."))
+BASE_IMAGE = os.path.join(ROOT, "homebrew", "triforcemenu", "menu-base.bin")
+SETTINGS_FILE = os.path.join(ROOT, ".triforce_menu_settings.yaml")
+ROMSINFO = "/var/www/html/csv/romsinfo.csv"
+IMAGES_DIR = "/var/www/html/images"
+THUMBS_CACHE = "/boot/config/osmthumbs-tf"
+WIPILOADER = "/sbin/piforce/wipiloader.py"
+SYSTEM = "Sega Triforce"
+
+MESSAGE_SELECTION = 0x1000
+MESSAGE_LOAD_SETTINGS = 0x1001
+MESSAGE_LOAD_SETTINGS_ACK = 0x1002
+MESSAGE_SAVE_CONFIG = 0x1003
+MESSAGE_SAVE_CONFIG_ACK = 0x1004
+MESSAGE_LOAD_SETTINGS_DATA = 0x1005
+MESSAGE_SAVE_SETTINGS_DATA = 0x1007
+MESSAGE_SAVE_SETTINGS_ACK = 0x1008
+MESSAGE_UNPACK_PROGRESS = 0x100A
+
+DEFAULTS = dict(last_game_file=None, enable_analog=False, use_filenames=False, disable_sound=False,
+                joy1_calibration=[0x80, 0x80, 0x50, 0xB0, 0x50, 0xB0],
+                joy2_calibration=[0x80, 0x80, 0x50, 0xB0, 0x50, 0xB0])
+
+
+def read_text(path, default=""):
+    try:
+        with open(path) as f:
+            return f.read().strip()
+    except OSError:
+        return default
+
+
+def settings_load(ip):
+    s = dict(DEFAULTS)
+    try:
+        with open(SETTINGS_FILE) as f:
+            data = yaml.safe_load(f) or {}
+        mine = data.get(ip) or {}
+        for k in s:
+            if k in mine:
+                s[k] = mine[k]
+    except (OSError, yaml.YAMLError, AttributeError):
+        pass
+    return s
+
+
+def settings_save(ip, s):
+    try:
+        with open(SETTINGS_FILE) as f:
+            data = yaml.safe_load(f) or {}
+    except (OSError, yaml.YAMLError):
+        data = {}
+    data[ip] = s
+    with open(SETTINGS_FILE + ".tmp", "w") as f:
+        yaml.dump(data, f)
+    os.replace(SETTINGS_FILE + ".tmp", SETTINGS_FILE)
+
+
+def game_list(romdir):
+    """[(fichero, nombre, serie, imagen, openjvs, openffb)] de Triforce, en orden alfabetico."""
+    present = {f for f in os.listdir(romdir) if os.path.isfile(os.path.join(romdir, f))}
+    games = []
+    with open(ROMSINFO, newline="") as f:
+        for row in csv.reader(f):
+            if len(row) < 17 or row[0] != SYSTEM or row[12] != "Yes" or row[1] not in present:
+                continue
+            games.append((row[1], row[4].replace("(", "").replace(")", ""), "{:<4}".format(row[16]).encode()[:4],
+                          row[2], row[14], row[15]))
+    return sorted(games, key=lambda g: g[1])
+
+
+def thumb_cached(image):
+    """Foto de un juego como menu_data.thumb(), guardada en THUMBS_CACHE para no convertirla cada vez."""
+    path = os.path.join(IMAGES_DIR, image) if image else ""
+    if not image or not os.path.isfile(path):
+        return None
+    st = os.stat(path)
+    name = os.path.join(THUMBS_CACHE, "{}.{}.{}.tf1".format(image.replace("/", "_"), int(st.st_mtime), st.st_size))
+    try:
+        with open(name, "rb") as f:
+            data = f.read()
+        w, h = struct.unpack(">HH", data[:4])
+        return w, h, data[4:]
+    except (OSError, struct.error):
+        pass
+    t = menu_data.thumb(path)
+    if t is None:
+        return None
+    try:
+        os.makedirs(THUMBS_CACHE, exist_ok=True)
+        for old in os.listdir(THUMBS_CACHE):
+            if old.startswith(image.replace("/", "_") + ".") and old.endswith(".tf1"):
+                os.remove(os.path.join(THUMBS_CACHE, old))
+        with open(name + ".tmp", "wb") as f:
+            f.write(struct.pack(">HH", t[0], t[1]) + t[2])
+        os.replace(name + ".tmp", name)
+    except OSError as e:
+        print(f"Fotos: no se pudo guardar {image}: {e}")
+    return t
+
+
+def build_menu(games, s, args, force_players):
+    last = 0
+    for i, g in enumerate(games):
+        if g[0] == s["last_game_file"]:
+            last = i
+    settings = dict(enable_analog=1 if s["enable_analog"] else 0, debug=1 if args.debug_mode else 0,
+                    boot_selection=last, region=0, use_filenames=1 if s["use_filenames"] else 0,
+                    disable_sound=1 if s["disable_sound"] else 0, joy1=s["joy1_calibration"],
+                    joy2=s["joy2_calibration"], force_players=force_players)
+    font = None
+    if args.fallback_font:
+        with open(args.fallback_font, "rb") as f:
+            font = f.read()
+    thumbs = []
+    for g in games:
+        try:
+            thumbs.append(thumb_cached(g[3]))
+        except Exception as e:   # una foto rota no deja sin menu
+            print(f"Fotos: {g[3]}: {e}")
+            thumbs.append(None)
+    print(f"Fotos: {sum(t is not None for t in thumbs)} de {len(games)} juegos")
+    with open(args.exe, "rb") as f:
+        base = f.read()
+    return menu_data.build(base, [(g[1], g[2], g[3]) for g in games], settings, thumbs, font)
+
+
+def launch_game(ip, game):
+    """Como la web (load.php): wipiloader.py ROM DIMM RELAYMODE ZEROMODE OPENJVS OPENFFB."""
+    cmd = [sys.executable, WIPILOADER, game[0], ip, read_text("/sbin/piforce/relaymode.txt", "relayoff"),
+           read_text("/sbin/piforce/zeromode.txt", "hackoff"), game[4] or "generic", game[5] or "generic"]
+    print("Lanzando", " ".join(cmd))
+    subprocess.run(cmd)
+
+
+def talk(ip, games, s, verbose):
+    """Atiende al menu hasta que elige un juego; devuelve ese juego (o None si se corta la comunicacion)."""
+    netdimm = NetDimm(ip, log=print)
+    with netdimm.connection():
+        while True:
+            msg = receive_message(netdimm, verbose=verbose)
+            if not msg:
+                continue
+            if msg.id == MESSAGE_SELECTION and len(msg.data) == 4:
+                index = struct.unpack(">I", msg.data)[0]
+                if index >= len(games):
+                    print(f"Indice {index} fuera de la lista ({len(games)})")
+                    continue
+                print(f"Elegido {games[index][1]}")
+                s["last_game_file"] = games[index][0]
+                settings_save(ip, s)
+                time.sleep(1.5)   # la animacion del menu
+                send_message(netdimm, Message(MESSAGE_UNPACK_PROGRESS), verbose=verbose)
+                return games[index]
+            elif msg.id == MESSAGE_LOAD_SETTINGS and len(msg.data) == 4:
+                index = struct.unpack(">I", msg.data)[0]
+                send_message(netdimm, Message(MESSAGE_LOAD_SETTINGS_ACK, msg.data), verbose=verbose)
+                # Sin parches ni ajustes de EEPROM: 0 parches, sin forzar, 0 ajustes de sistema, 0 de juego.
+                send_message(netdimm, Message(MESSAGE_LOAD_SETTINGS_DATA, struct.pack(">IBBBB", index, 0, 0, 0, 0)),
+                             verbose=verbose)
+            elif msg.id == MESSAGE_SAVE_SETTINGS_DATA:
+                send_message(netdimm, Message(MESSAGE_SAVE_SETTINGS_ACK), verbose=verbose)
+            elif msg.id == MESSAGE_SAVE_CONFIG and len(msg.data) == menu_data.SETTINGS_SIZE:
+                v = struct.unpack(">IIIIIIIIBBBBBBBBBBBB", msg.data[:44])
+                rest = v[8:]
+                s["enable_analog"] = v[2] != 0
+                s["use_filenames"] = v[6] != 0
+                s["disable_sound"] = v[7] != 0
+                s["joy1_calibration"] = [rest[0], rest[1], rest[4], rest[5], rest[6], rest[7]]
+                s["joy2_calibration"] = [rest[2], rest[3], rest[8], rest[9], rest[10], rest[11]]
+                settings_save(ip, s)
+                print("Ajustes guardados")
+                send_message(netdimm, Message(MESSAGE_SAVE_CONFIG_ACK), verbose=verbose)
+            elif msg.id == MESSAGE_HOST_STDOUT:
+                print(msg.data.decode("utf-8", "replace"), end="")
+            elif msg.id == MESSAGE_HOST_STDERR:
+                print(msg.data.decode("utf-8", "replace"), end="", file=sys.stderr)
+            else:
+                print(f"Mensaje {msg.id:04X} no esperado")
+
+
+def wait_power_cycle(ip):
+    """Como netdimm_menu.py --persistent: esperar a que se apague el mueble y a que vuelva."""
+    fails = 0
+    while fails < 5:
+        alive = subprocess.call(["ping", "-c1", "-W1", ip], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL) == 0
+        fails = 0 if alive else fails + 1
+        time.sleep(2.0 if fails == 0 else 1.0)
+    print("Esperando a que vuelva el mueble...")
+    while True:
+        try:
+            if NetDimm(ip).info() is not None:
+                return
+        except NetDimmException:
+            time.sleep(1.0)
+
+
+def main():
+    ap = argparse.ArgumentParser(description="Menu en pantalla para la Triforce")
+    ap.add_argument("ip")
+    ap.add_argument("romdir")
+    ap.add_argument("--exe", default=BASE_IMAGE)
+    ap.add_argument("--fallback-font", default=None)
+    ap.add_argument("--force-analog", action="store_true")
+    ap.add_argument("--force-players", type=int, default=0)
+    ap.add_argument("--force-use-filenames", action="store_true")
+    ap.add_argument("--persistent", action="store_true")
+    ap.add_argument("--debug-mode", action="store_true")
+    ap.add_argument("--verbose", action="store_true")
+    args, _ = ap.parse_known_args()   # las opciones de NAOMI (region, patchdir...) no se usan
+    if "netbootmenu" in os.path.basename(args.exe):   # netdimm_menu.py pasa el menu de NAOMI
+        args.exe = BASE_IMAGE
+
+    import logging
+    logging.basicConfig(filename="/var/log/triforce_menu.log", format="%(asctime)s %(message)s", filemode="w")
+    logger = logging.getLogger()
+    logger.setLevel(logging.DEBUG)
+    sys.stderr.write = logger.error
+    sys.stdout.write = logger.info
+
+    s = settings_load(args.ip)
+    if args.force_analog:
+        s["enable_analog"] = True
+    if args.force_use_filenames:
+        s["use_filenames"] = True
+    force_players = args.force_players if 1 <= args.force_players <= 4 else 0
+
+    while True:
+        games = game_list(os.path.abspath(args.romdir))
+        print(f"{len(games)} juegos de Triforce")
+        image = build_menu(games, s, args, force_players)
+        game = None
+        try:
+            print("Mandando el menu a la NetDIMM...")
+            netdimm = NetDimm(args.ip, log=print if args.verbose else None)
+            netdimm.send(image, disable_crc_check=True)
+            netdimm.reboot()
+            time.sleep(5)
+            game = talk(args.ip, games, s, args.verbose)
+        except NetDimmException as e:
+            print(f"Fallo con la NetDIMM: {e}")
+        if game is not None:
+            launch_game(args.ip, game)
+        if not args.persistent:
+            return 0
+        if game is not None:
+            print("Esperando a que se apague el mueble para volver a mandar el menu...")
+            wait_power_cycle(args.ip)
+        else:
+            time.sleep(5)
+
+
+if __name__ == "__main__":
+    sys.exit(main())

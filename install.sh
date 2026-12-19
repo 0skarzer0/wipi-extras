@@ -8,6 +8,9 @@
 #   sudo ./install.sh undo-osm   vuelve al menú y al netdimm_menu.py originales
 #   sudo ./install.sh undo-vmu   vuelve al wipiloader.py original (los scripts se quedan, sin usarse)
 #   sudo ./install.sh undo-vcard vuelve al wipiloader.py y al netdimm_menu.py de antes de vcard
+#   sudo ./install.sh triforce  menú en pantalla para las DIMM marcadas "Sega Triforce" (hace falta
+#                               osm-triforce/build/menu-base.bin, que no está en el repo: ver osm-triforce/README.md)
+#   sudo ./install.sh undo-triforce  quita el paso al menú de Triforce
 #
 # Se puede repetir sin miedo (por ejemplo tras actualizar WiPi): guarda los originales solo la primera vez.
 set -e
@@ -65,6 +68,23 @@ undo_vcard() {
     [ -e "$NB/scripts/netdimm_menu.py.orig_vcard" ] && cp -p "$NB/scripts/netdimm_menu.py.orig_vcard" "$NB/scripts/netdimm_menu.py" && echo "restaurado el menú"
 }
 
+install_triforce() {
+    echo "== Menú en pantalla para Triforce"
+    if [ ! -f osm-triforce/build/menu-base.bin ]; then
+        echo "falta osm-triforce/build/menu-base.bin (se hace en el PC con tools/empaquetar.py)"; exit 1
+    fi
+    mkdir -p "$NB/homebrew/triforcemenu"
+    cp osm-triforce/build/menu-base.bin "$NB/homebrew/triforcemenu/menu-base.bin"
+    cp osm-triforce/pi/triforce_menu.py osm-triforce/tools/menu_data.py osm-triforce/tools/assets.py "$NB/scripts/"
+    python3 osm-triforce/pi/patch_netdimm_menu.py "$NB/scripts/netdimm_menu.py"
+    python3 -m py_compile "$NB/scripts/netdimm_menu.py" "$NB/scripts/triforce_menu.py" "$NB/scripts/menu_data.py"
+}
+
+undo_triforce() {
+    echo "== Sin menú de Triforce"
+    python3 osm-triforce/pi/patch_netdimm_menu.py "$NB/scripts/netdimm_menu.py" --undo
+}
+
 undo_vmu() {
     echo "== wipiloader.py original"
     [ -e "$PIFORCE/wipiloader.py.orig" ] && cp -p "$PIFORCE/wipiloader.py.orig" "$PIFORCE/wipiloader.py" && echo "restaurado"
@@ -78,6 +98,8 @@ case "$1" in
     undo-osm) undo_osm ;;
     undo-vmu) undo_vmu ;;
     undo-vcard) undo_vcard ;;
-    *) sed -n 2,14p "$0"; exit 1 ;;
+    triforce) install_triforce ;;
+    undo-triforce) undo_triforce ;;
+    *) sed -n 2,17p "$0"; exit 1 ;;
 esac
 echo "Hecho."

@@ -5,7 +5,7 @@ compilado para la Triforce (PowerPC). Lee la misma lista de juegos (`romsinfo.cs
 mismos ajustes. Estudio previo y plan: [docs/menu-triforce.md](../docs/menu-triforce.md).
 
 **Estado (2026-12-19): funciona en Dolphin** (lista de 200 juegos de ejemplo de WiPi, letras, fotos, cursor, sonido,
-arranque al azar). **Sin probar en placa.** Falta la parte de la Raspberry (paso 3 del plan).
+arranque al azar), y la parte de la Raspberry probada en el PC con una NetDIMM simulada. **Sin probar en placa.**
 
 ## Cómo está hecho
 
@@ -21,7 +21,9 @@ ajustes). Lo que en NAOMI hace libnaomi, aquí lo hace una capa propia:
 | `src/libnaomi/` | De libnaomi (dominio público): `font.c`, `utf8.c` y el protocolo de mensajes con la Pi (`message.c`, `packet.c`); las cabeceras de los mensajes van en little-endian, como las manda la Pi |
 | `tools/assets.py` | Pasa los PNG y sonidos de `netbootmenu` al formato de la Triforce (big-endian) |
 | `tools/empaquetar.py` | DOL → imagen de DIMM Type 1 (con las herramientas del MAME de Triforce, que no están en este repo) |
-| `tools/menu_data.py` | Añade a la imagen la lista de juegos, los ajustes y las fotos, en big-endian; base del parche de la Pi |
+| `tools/menu_data.py` | Añade a la imagen la lista de juegos, los ajustes y las fotos, en big-endian |
+| `pi/triforce_menu.py` | En la Pi: hace la lista, manda el menú, atiende sus mensajes y, al elegir, lanza el juego con `wipiloader.py` |
+| `pi/patch_netdimm_menu.py` | Gancho en `netdimm_menu.py` de WiPi: si la DIMM es `Sega Triforce`, pasa a `triforce_menu.py` |
 
 ### Dónde están los datos
 
@@ -42,6 +44,33 @@ DIMM por DI (la posición en la DIMM es la del fichero). Formato del bloque: cab
   sin comprobar aquí): con algunos juegos (Mario Kart GP) la Triforce solo acepta una imagen nueva en el logo o en el
   menú de test; se puede reiniciar la placa con un relé desde un GPIO de la Pi (`relaymode` de WiPi) y la NetDIMM
   con pila conserva la imagen. Se citan firmware 4.01/4.02 y puentes JP1 1-2, JP2 1-2, JP3 2-3 en la NetDIMM.
+
+## En la Raspberry
+
+Con la DIMM marcada como **Sega Triforce** en la web de WiPi (página de las DIMM), el menú en pantalla de siempre
+pasa a ser este, sin más cambios para el usuario. Por dentro:
+
+1. `netdimm_menu.py` (WiPi) mira el tipo de la DIMM en `dimms.csv`. Si es Triforce, pasa a `triforce_menu.py` con
+   los mismos argumentos. Las NAOMI siguen igual.
+2. `triforce_menu.py` toma de `romsinfo.csv` los juegos de `Sega Triforce` activos y presentes en la carpeta de ROMs.
+   Añade la lista, los ajustes y las fotos (con caché en `/boot/config/osmthumbs-tf`) a `menu-base.bin` y lo manda a
+   la NetDIMM.
+3. Al elegir un juego llama a `wipiloader.py` con los mismos argumentos que la web (`load.php`). Así se ponen en
+   marcha igual el emulador de tarjetas, OpenJVS, OpenFFB, etc.
+4. Ajustes del menú en `dm_netboot/.triforce_menu_settings.yaml`; registro en `/var/log/triforce_menu.log`. No hay
+   ajustes por juego: son de EEPROM de NAOMI.
+
+Instalación: `menu-base.bin` **no está en el repo**, porque `empaquetar.py` copia el apploader de un juego. Se hace
+en el PC (ver abajo), se deja en `osm-triforce/build/` de la copia del repo que se lleva a la Pi, y allí:
+
+```
+sudo ./install.sh triforce        # copia el menú y los scripts, y pone el gancho
+sudo ./install.sh undo-triforce   # quita solo el gancho
+```
+
+Ojo: `undo-osm` vuelve al `netdimm_menu.py` original y quita también el gancho; después, `install.sh triforce` otra
+vez. Sin comprobar todavía: que el lanzador del menú de WiPi (`menulauncher.py`) arranque `netdimm_menu.py` también
+para las DIMM de Triforce.
 
 ## Compilar y probar
 

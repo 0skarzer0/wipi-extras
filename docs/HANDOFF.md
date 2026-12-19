@@ -62,8 +62,9 @@ Para retomar el trabajo en otra sesión (Claude u otra persona).
 - Tarjetas de Initial D.
 - Menú en pantalla para Triforce con el mismo CSV: estudio previo en [menu-triforce.md](menu-triforce.md)
   (2026-12-19). Menú portado en [`osm-triforce/`](../osm-triforce/README.md): funciona en Dolphin, sin probar en
-  placa. Siguiente: en la placa, ver con su línea de diagnóstico si llegan los peek/poke de la Pi al buzón; luego el
-  parche de la Pi (tipo de DIMM `Sega Triforce` → este menú, datos con `menu_data.py`).
+  placa. Parche de la Pi hecho (`install.sh triforce`, necesita `build/menu-base.bin` hecho en el PC). Siguiente, en la
+  placa: ver con la línea de diagnóstico si llegan al buzón los peek/poke de la Pi, y si `menulauncher.py` lanza el
+  menú para DIMM de Triforce.
 
 ## 2026-11-19: previews para todos
 Ver `osm-fotos/imagenes/README.md` (sección "Previews de TODOS los juegos"). Estado: .250 170/170 y .251 54/54 con foto, salvo
