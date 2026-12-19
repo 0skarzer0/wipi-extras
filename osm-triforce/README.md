@@ -87,6 +87,9 @@ para las DIMM de Triforce.
 2. **Al elegir, arranca el juego.** Mirar la línea gris al elegir: si `peek`/`poke` suben, la Pi y el menú se
    hablan; si se quedan a 0, el buzón no recibe los mensajes (hipótesis de `+4` equivocada o la NetDIMM no los pasa).
    Si llega el aviso pero el juego no carga, revisar el reinicio y `/var/log/wipiloader.log`.
+   Para Mario Kart Arcade GP 1 y 2: como en la Type 3, hay que desactivar en su menú de test la cámara, el force
+   feedback y el lector de tarjetas, o no arrancan (aviso de quienes los pasaron a Type 1, arcade-projects,
+   24-dic-2020).
 3. **Al apagar y encender vuelve el menú** (`netdimm_menu.py --persistent`, como en NAOMI).
 4. **Secundario: cargar otro juego desde la web mientras se juega** a uno de Triforce. Es lo de siempre de WiPi, no
    depende de este menú; con algunos juegos (Mario Kart GP) la Triforce solo lo acepta en el logo o en el menú de
@@ -117,6 +120,9 @@ Sin Raspberry, elegir un juego (o el arranque al azar tras un rato) acaba en "Co
 - **[WiPi Netbooter](https://github.com/chunksin/WiPiNetbooter)** (chunksin): `netdimm_menu.py`, la lista de juegos y
   las fotos.
 - **devkitPro** (devkitPPC, libogc) y las bibliotecas FreeType, libpng, zlib, bzip2 y Brotli; fuente DejaVu Sans.
+- **Bobby e itslemcy**, con la ayuda de **rtw** y de la rama Triforce de Dolphin: pasaron los juegos de Triforce a la
+  Type 1 (los que trae WiPi). `tf_type1.py` toma de su Mario Kart el apploader y el `boot.id` con los que arranca
+  en una Type 1 la imagen del menú.
 - **cdmn1/triforce-ikrg**: el empaquetador de imágenes netboot de Triforce.
 - **[libretro-thumbnails](https://github.com/libretro-thumbnails)**: la pantalla de título de F-Zero GX
   (`pi/imagenes/tf-fzerogx.png`).

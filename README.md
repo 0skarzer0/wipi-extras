@@ -42,6 +42,8 @@ Más detalle, trampas aprendidas y cómo seguir: [`docs/HANDOFF.md`](docs/HANDOF
   [ArcadeHustle/netboot](https://github.com/ArcadeHustle/netboot) y
   [sega-dreamcast/libnaomi](https://github.com/sega-dreamcast/libnaomi). Su libnaomi documenta además el protocolo
   de la NetDIMM con el que se lee la memoria de la placa.
+- **Bobby e itslemcy** (con rtw): los juegos de Triforce para Type 1 que trae WiPi, de cuyo Mario Kart salen el
+  apploader y el `boot.id` de la imagen del menú de Triforce.
 - **devkitPro** (devkitPPC, libogc), con el que se compila el menú de Triforce, y **cdmn1/triforce-ikrg**, cuyo
   empaquetador netboot usa `osm-triforce/tools/empaquetar.py`.
 - **KallistiOS**, en cuyos scripts se basa el toolchain de libnaomi; **zlib**, **libpng**, **bzip2**, **FreeType**,
