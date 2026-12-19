@@ -65,7 +65,8 @@ Para retomar el trabajo en otra sesión (Claude u otra persona).
   placa. Parche de la Pi hecho (`install.sh triforce`, necesita `build/menu-base.bin` hecho en el PC). Siguiente, en la
   placa: ver con la línea de diagnóstico si llegan al buzón los peek/poke de la Pi, y si `menulauncher.py` lanza el
   menú para DIMM de Triforce. `install.sh triforce` también prepara `romsinfo.csv`
-  (los 5 de WiPi, MAME y F-Zero GX: `pi/csv_triforce.py`). Orden de pruebas acordado con el usuario: README de osm-triforce, "Pruebas en la
+  (los 5 de WiPi, MAME y F-Zero GX: `pi/csv_triforce.py`). Notas de los juegos (cabeceras, Mario Kart, Monster Ride, fuentes poco fiables) al final de
+  [menu-triforce.md](menu-triforce.md). Orden de pruebas acordado con el usuario: README de osm-triforce, "Pruebas en la
   placa".
 
 ## 2026-11-19: previews para todos
