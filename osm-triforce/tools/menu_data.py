@@ -46,6 +46,9 @@ def config_bytes(games_count, settings, thumbs_offset=0, fallback_len=0, games_l
         s["use_filenames"], s["disable_sound"],
         j1[0], j1[1], j2[0], j2[1], j1[2], j1[3], j1[4], j1[5], j2[2], j2[3], j2[4], j2[5],
         SETTINGS_SIZE + games_len if fallback_len else 0, fallback_len, s["force_players"], thumbs_offset)
+    # Bytes 60-63 (libres en config_t): numero de este envio. El menu lo copia en los avisos que deja en la DIMM
+    # (eleccion, ajustes) y la Pi solo hace caso de los que lo llevan (ver pi/triforce_menu.py).
+    cfg += struct.pack(">I", s.get("nonce", 0) & 0xFFFFFFFF)
     return cfg + b"\0" * (SETTINGS_SIZE - len(cfg))
 
 

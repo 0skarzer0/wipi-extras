@@ -9,13 +9,17 @@ marcada como "Sega Triforce" en dimms.csv. Hace lo mismo que netdimm_menu.py par
   (menu_data.py). Los datos que manda el menu (indice elegido, ajustes) tambien vienen en big-endian.
 - Al elegir un juego no lo manda este script: llama a wipiloader.py como la web, para que haya emulador de tarjetas,
   OpenJVS, OpenFFB, VMU, etc. igual que al cargarlo desde la web.
-- Sin ajustes por juego (EEPROM y parches de NAOMI): el menu los pide y se le contesta que no hay.
+- Sin ajustes por juego (EEPROM y parches de NAOMI).
+- No hay conversacion por el buzon de la NetDIMM: en la Triforce la NetDIMM no recoge las respuestas del menu
+  (probado 2026-12-20). El menu se contesta a si mismo y deja la eleccion y sus ajustes en la DIMM, 4 KB por debajo
+  del buzon; este script los lee con receive_chunk (ver wait_selection y tf_host_post en src/tf_main.c).
 
 Uso (lo lanza netdimm_menu.py): triforce_menu.py IP ROMDIR [--persistent] [--verbose] [...]
 """
 import argparse
 import csv
 import os
+import random
 import struct
 import subprocess
 import sys
@@ -28,7 +32,7 @@ sys.path.insert(0, HERE)
 sys.path.insert(1, os.path.dirname(HERE))
 
 import yaml  # noqa: E402
-from netdimm import NetDimm, NetDimmException, Message, send_message, receive_message, MESSAGE_HOST_STDOUT, MESSAGE_HOST_STDERR  # noqa: E402
+from netdimm import NetDimm, NetDimmException  # noqa: E402
 import menu_data  # noqa: E402
 
 ROOT = os.path.realpath(os.path.join(HERE, ".."))
@@ -43,15 +47,13 @@ SYSTEM = "Sega Triforce"
 # hasta 32 MB arranca (probado 2026-12-20). Los datos del menu van por posicion, el relleno al final no les afecta.
 MIN_IMAGE = 32 << 20
 
-MESSAGE_SELECTION = 0x1000
-MESSAGE_LOAD_SETTINGS = 0x1001
-MESSAGE_LOAD_SETTINGS_ACK = 0x1002
-MESSAGE_SAVE_CONFIG = 0x1003
-MESSAGE_SAVE_CONFIG_ACK = 0x1004
-MESSAGE_LOAD_SETTINGS_DATA = 0x1005
-MESSAGE_SAVE_SETTINGS_DATA = 0x1007
-MESSAGE_SAVE_SETTINGS_ACK = 0x1008
-MESSAGE_UNPACK_PROGRESS = 0x100A
+# Avisos del menu en la DIMM (src/tf_main.c, tf_host_post): dos registros de 0x80 bytes, big-endian, 4 KB por
+# debajo del buzon (tamano de la DIMM - 0x700000). +0x00 ajustes, +0x80 eleccion.
+HOST_REC_MAGIC = b"TFM1"
+MAILBOX_FROM_TOP = 0x700000
+HOST_AREA_BELOW_MAILBOX = 0x1000
+BOOT_WAIT = 25          # segundos tras el reinicio antes de leer la DIMM (SegaBoot cargando el menu)
+POLL = 0.5
 
 DEFAULTS = dict(last_game_file=None, enable_analog=False, use_filenames=False, disable_sound=False,
                 joy1_calibration=[0x80, 0x80, 0x50, 0xB0, 0x50, 0xB0],
@@ -135,7 +137,7 @@ def thumb_cached(image):
     return t
 
 
-def build_menu(games, s, args, force_players):
+def build_menu(games, s, args, force_players, nonce=0):
     last = 0
     for i, g in enumerate(games):
         if g[0] == s["last_game_file"]:
@@ -143,7 +145,7 @@ def build_menu(games, s, args, force_players):
     settings = dict(enable_analog=1 if s["enable_analog"] else 0, debug=1 if args.debug_mode else 0,
                     boot_selection=last, region=0, use_filenames=1 if s["use_filenames"] else 0,
                     disable_sound=1 if s["disable_sound"] else 0, joy1=s["joy1_calibration"],
-                    joy2=s["joy2_calibration"], force_players=force_players)
+                    joy2=s["joy2_calibration"], force_players=force_players, nonce=nonce)
     font = None
     if args.fallback_font:
         with open(args.fallback_font, "rb") as f:
@@ -169,50 +171,71 @@ def launch_game(ip, game):
     subprocess.run(cmd)
 
 
-def talk(ip, games, s, verbose):
-    """Atiende al menu hasta que elige un juego; devuelve ese juego (o None si se corta la comunicacion)."""
-    netdimm = NetDimm(ip, log=print)
-    with netdimm.connection():
-        while True:
-            msg = receive_message(netdimm, verbose=verbose)
-            if not msg:
-                continue
-            if msg.id == MESSAGE_SELECTION and len(msg.data) == 4:
-                index = struct.unpack(">I", msg.data)[0]
-                if index >= len(games):
-                    print(f"Indice {index} fuera de la lista ({len(games)})")
-                    continue
-                print(f"Elegido {games[index][1]}")
-                s["last_game_file"] = games[index][0]
-                settings_save(ip, s)
-                time.sleep(1.5)   # la animacion del menu
-                send_message(netdimm, Message(MESSAGE_UNPACK_PROGRESS), verbose=verbose)
-                return games[index]
-            elif msg.id == MESSAGE_LOAD_SETTINGS and len(msg.data) == 4:
-                index = struct.unpack(">I", msg.data)[0]
-                send_message(netdimm, Message(MESSAGE_LOAD_SETTINGS_ACK, msg.data), verbose=verbose)
-                # Sin parches ni ajustes de EEPROM: 0 parches, sin forzar, 0 ajustes de sistema, 0 de juego.
-                send_message(netdimm, Message(MESSAGE_LOAD_SETTINGS_DATA, struct.pack(">IBBBB", index, 0, 0, 0, 0)),
-                             verbose=verbose)
-            elif msg.id == MESSAGE_SAVE_SETTINGS_DATA:
-                send_message(netdimm, Message(MESSAGE_SAVE_SETTINGS_ACK), verbose=verbose)
-            elif msg.id == MESSAGE_SAVE_CONFIG and len(msg.data) == menu_data.SETTINGS_SIZE:
-                v = struct.unpack(">IIIIIIIIBBBBBBBBBBBB", msg.data[:44])
-                rest = v[8:]
-                s["enable_analog"] = v[2] != 0
-                s["use_filenames"] = v[6] != 0
-                s["disable_sound"] = v[7] != 0
-                s["joy1_calibration"] = [rest[0], rest[1], rest[4], rest[5], rest[6], rest[7]]
-                s["joy2_calibration"] = [rest[2], rest[3], rest[8], rest[9], rest[10], rest[11]]
-                settings_save(ip, s)
-                print("Ajustes guardados")
-                send_message(netdimm, Message(MESSAGE_SAVE_CONFIG_ACK), verbose=verbose)
-            elif msg.id == MESSAGE_HOST_STDOUT:
-                print(msg.data.decode("utf-8", "replace"), end="")
-            elif msg.id == MESSAGE_HOST_STDERR:
-                print(msg.data.decode("utf-8", "replace"), end="", file=sys.stderr)
-            else:
-                print(f"Mensaje {msg.id:04X} no esperado")
+def host_area(netdimm):
+    size = 0
+    try:
+        size = (netdimm.info().memory_size or 0) << 20
+    except (NetDimmException, AttributeError, TypeError):
+        pass
+    if size < (64 << 20):
+        size = 512 << 20
+    return size - MAILBOX_FROM_TOP - HOST_AREA_BELOW_MAILBOX
+
+
+def parse_record(rec, nonce):
+    if len(rec) < 0x54 or rec[0:4] != HOST_REC_MAGIC:
+        return None
+    rnonce, seq, kind, index = struct.unpack(">IIII", rec[4:20])
+    if rnonce != nonce:
+        return None
+    return seq, kind, index, rec[20:84]
+
+
+def save_config_record(ip, s, cfg):
+    v = struct.unpack(">IIIIIIIIBBBBBBBBBBBB", cfg[:44])
+    rest = v[8:]
+    s["enable_analog"] = v[2] != 0
+    s["use_filenames"] = v[6] != 0
+    s["disable_sound"] = v[7] != 0
+    s["joy1_calibration"] = [rest[0], rest[1], rest[4], rest[5], rest[6], rest[7]]
+    s["joy2_calibration"] = [rest[2], rest[3], rest[8], rest[9], rest[10], rest[11]]
+    settings_save(ip, s)
+    print("Ajustes guardados")
+
+
+def wait_selection(ip, games, s, nonce, head):
+    """Espera a que el menu deje la eleccion en la DIMM; devuelve el juego, o None si la DIMM ya tiene otra cosa
+    (p. ej. se ha mandado un juego desde la web)."""
+    netdimm = NetDimm(ip)
+    time.sleep(BOOT_WAIT)
+    area = host_area(netdimm)
+    print(f"Esperando la eleccion en la DIMM (0x{area:08X})")
+    last_cfg = None
+    n = 0
+    while True:
+        try:
+            data = netdimm.receive_chunk(area, 0x100)
+            cfg = parse_record(data[0:0x80], nonce)
+            if cfg and cfg[1] == 2 and cfg[0] != last_cfg:
+                last_cfg = cfg[0]
+                save_config_record(ip, s, cfg[3])
+            sel = parse_record(data[0x80:0x100], nonce)
+            if sel and sel[1] == 1:
+                index = sel[2]
+                if index < len(games):
+                    print(f"Elegido {games[index][1]}")
+                    s["last_game_file"] = games[index][0]
+                    settings_save(ip, s)
+                    return games[index]
+                print(f"Indice {index} fuera de la lista ({len(games)})")
+            n += 1
+            if n % 20 == 0 and netdimm.receive_chunk(0, len(head)) != head:
+                print("La DIMM ya no tiene el menu: fin")
+                return None
+        except NetDimmException as e:
+            print(f"Fallo leyendo la DIMM: {e}")
+            time.sleep(2.0)
+        time.sleep(POLL)
 
 
 def wait_power_cycle(ip):
@@ -264,7 +287,8 @@ def main():
     while True:
         games = game_list(os.path.abspath(args.romdir))
         print(f"{len(games)} juegos de Triforce")
-        image = build_menu(games, s, args, force_players)
+        nonce = random.randint(1, 0xFFFFFFFF)
+        image = build_menu(games, s, args, force_players, nonce)
         image = image.ljust(MIN_IMAGE, b"\0")
         game = None
         try:
@@ -272,8 +296,7 @@ def main():
             netdimm = NetDimm(args.ip, log=print if args.verbose else None)
             netdimm.send(image, disable_crc_check=True)
             netdimm.reboot()
-            time.sleep(5)
-            game = talk(args.ip, games, s, args.verbose)
+            game = wait_selection(args.ip, games, s, nonce, image[:32])
         except NetDimmException as e:
             print(f"Fallo con la NetDIMM: {e}")
         if game is not None:

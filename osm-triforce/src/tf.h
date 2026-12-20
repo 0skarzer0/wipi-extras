@@ -20,6 +20,7 @@ typedef struct
 /* tf_main.c */
 extern GXRModeObj *tf_rmode;
 extern uint8_t *tf_config_ram;
+int tf_host_post(unsigned int kind, unsigned int index, const void *cfg64);   /* tf_main.c: avisos a la Pi por la DIMM */
 void tf_di_lock(void);
 void tf_di_unlock(void);
 void tf_input_poll(void);           /* una vez por cuadro (video_display_on_vblank) */

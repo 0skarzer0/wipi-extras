@@ -188,6 +188,37 @@ static void load_config(void)
     tf_config_ram = (uint8_t *)empty;
 }
 
+/* ---------------------------------------------------------------- avisos a la Pi por la DIMM
+ * En la placa la NetDIMM no recoge las respuestas del buzon (2026-12-20: la respuesta se queda escrita en +0x20 y
+ * la Pi espera 15-28 s por cada peek), asi que el menu no le contesta: deja la eleccion y los ajustes en la DIMM,
+ * 4 KB por debajo del buzon (fuera de la imagen), y la Pi los lee con netdimm receive_chunk. Comprobado en la placa
+ * que el menu escribe ahi (vacia la casilla del buzon) y que la Pi lo lee.
+ * Dos registros de 0x80 bytes, big-endian: +0x00 ajustes, +0x80 eleccion.
+ *   0 "TFM1", 4 numero que pone la Pi en los ajustes (+60) en cada envio, 8 contador, 12 tipo (1 eleccion,
+ *   2 ajustes), 16 juego, 20..83 los 64 bytes de ajustes. */
+static int bz_st; static u32 bz_base; static volatile u32 host_posts;
+#define HOST_REC_MAGIC 0x54464D31u
+int tf_host_post(u32 kind, u32 index, const void *cfg64)
+{
+    static u32 seq;
+    static u8 rec[0x80] __attribute__((aligned(32)));
+    if (bz_st != 1 || bz_base < 0x2000) return -1;
+    memset(rec, 0, sizeof(rec));
+    u32 *w = (u32 *)rec;
+    w[0] = HOST_REC_MAGIC;
+    w[1] = (tf_config_ram && cfg_len >= 64) ? *(u32 *)(tf_config_ram + 60) : 0;
+    w[2] = ++seq;
+    w[3] = kind;
+    w[4] = index;
+    if (cfg64) memcpy(rec + 20, cfg64, 64);
+    u32 addr = bz_base - 0x1000 + (kind == 1 ? 0x80 : 0);
+    tf_di_lock();
+    bool ok = di_write(addr, sizeof(rec), rec);
+    tf_di_unlock();
+    host_posts++;
+    return ok ? 0 : -2;
+}
+
 /* ---------------------------------------------------------------- JVS (de mame2003-triforce, probado en placa) */
 static u32 si_out[32] __attribute__((aligned(32)));
 static u32 si_in[32] __attribute__((aligned(32)));
@@ -417,8 +448,8 @@ void dimm_comms_detach_hooks() { peek_hook = 0; poke_hook = 0; }
 
 static u8 bz_buf[32] __attribute__((aligned(32)));
 static u8 bz_rsp[32] __attribute__((aligned(32)));
-static int bz_st;                 /* 0 preparando, 1 sondeando, <0 desactivado */
-static u32 bz_base, bz_param, bz_try;
+/* bz_st (0 preparando, 1 sondeando, <0 desactivado) y bz_base estan declarados arriba (tf_host_post) */
+static u32 bz_param, bz_try;
 static volatile u32 bz_polls, bz_reqs, bz_peeks, bz_pokes, bz_other;
 static u8 bz_last[16];            /* ultima peticion que no fue peek/poke (diagnostico) */
 static u8 bz_lastpp[16];          /* ultimo peek/poke */
@@ -566,11 +597,9 @@ int tf_diag_show = 1;   /* de momento siempre: hay que ver en la placa que llega
 void tf_diag_line(char *out, int cap)
 {
     snprintf(out, cap,
-             "DIMM %s  buzon %d  sondeos %u  peek %u poke %u otros %u  pp %02x%02x%02x%02x %02x%02x%02x%02x %02x%02x%02x%02x"
-             "  ult %02x%02x%02x%02x %02x%02x%02x%02x",
-             dimm_ok ? "ok" : "NO", bz_st, (unsigned)bz_polls, (unsigned)bz_peeks, (unsigned)bz_pokes, (unsigned)bz_other,
-             bz_lastpp[0], bz_lastpp[1], bz_lastpp[2], bz_lastpp[3], bz_lastpp[4], bz_lastpp[5], bz_lastpp[6], bz_lastpp[7],
-             bz_lastpp[8], bz_lastpp[9], bz_lastpp[10], bz_lastpp[11],
+             "DIMM %s  buzon %d  sondeos %u  avisos %u  peek %u poke %u otros %u  ult %02x%02x%02x%02x %02x%02x%02x%02x",
+             dimm_ok ? "ok" : "NO", bz_st, (unsigned)bz_polls, (unsigned)host_posts, (unsigned)bz_peeks,
+             (unsigned)bz_pokes, (unsigned)bz_other,
              bz_last[0], bz_last[1], bz_last[2], bz_last[3], bz_last[4], bz_last[5], bz_last[6], bz_last[7]);
 }
 

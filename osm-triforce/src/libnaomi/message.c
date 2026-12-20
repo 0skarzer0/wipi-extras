@@ -39,6 +39,94 @@ int zlib_decompress(uint8_t *compressed, unsigned int compressedlen, uint8_t *de
 }
 #endif
 
+
+/* ---------------------------------------------------------------- osm-triforce: "Pi local"
+ * En la placa la NetDIMM no recoge las respuestas del buzon, asi que la Pi no puede contestar al menu. El menu se
+ * contesta a si mismo lo que la Pi contestaria (lo mismo que hacia pi/triforce_menu.py) y deja la eleccion y los
+ * ajustes en la DIMM (tf_host_post), donde la Pi los lee. Ids de osm-fotos/netbootmenu/common.h. */
+#include <gctypes.h>
+#include <ogc/lwp_watchdog.h>
+int tf_host_post(unsigned int kind, unsigned int index, const void *cfg64);
+#define L_SELECTION 0x1000
+#define L_LOAD_SETTINGS 0x1001
+#define L_LOAD_SETTINGS_ACK 0x1002
+#define L_SAVE_CONFIG 0x1003
+#define L_SAVE_CONFIG_ACK 0x1004
+#define L_LOAD_SETTINGS_DATA 0x1005
+#define L_SAVE_SETTINGS_DATA 0x1007
+#define L_SAVE_SETTINGS_ACK 0x1008
+#define L_UNPACK_PROGRESS 0x100A
+#define LQ 8
+static struct { uint16_t type; uint8_t len; uint8_t data[8]; } lq[LQ];
+static unsigned int lq_head, lq_tail;
+static int l_waiting;            /* tras elegir juego: "la Pi esta preparando el juego" hasta que llegue */
+static u64 l_last;
+
+static void lq_push(uint16_t type, const void *data, unsigned int len)
+{
+    if (len > 8 || ((lq_tail + 1) % LQ) == lq_head) return;
+    lq[lq_tail].type = type;
+    lq[lq_tail].len = len;
+    if (len) memcpy(lq[lq_tail].data, data, len);
+    lq_tail = (lq_tail + 1) % LQ;
+}
+
+static int local_send(uint16_t type, void *data, unsigned int length)
+{
+    switch (type) {
+    case L_SELECTION: {
+        uint32_t idx = 0;
+        if (length >= 4) memcpy(&idx, data, 4);
+        tf_host_post(1, idx, 0);
+        lq_push(L_UNPACK_PROGRESS, 0, 0);
+        l_waiting = 1;
+        l_last = gettime();
+        break;
+    }
+    case L_LOAD_SETTINGS: {
+        /* sin parches ni ajustes de EEPROM: juego (BE), 0 parches, sin forzar, 0 ajustes de sistema, 0 de juego */
+        uint8_t d[8] = {0};
+        if (length >= 4) memcpy(d, data, 4);
+        lq_push(L_LOAD_SETTINGS_ACK, d, 4);
+        lq_push(L_LOAD_SETTINGS_DATA, d, 8);
+        break;
+    }
+    case L_SAVE_SETTINGS_DATA:
+        lq_push(L_SAVE_SETTINGS_ACK, 0, 0);
+        break;
+    case L_SAVE_CONFIG:
+        if (length >= 64) tf_host_post(2, 0, data);
+        lq_push(L_SAVE_CONFIG_ACK, 0, 0);
+        break;
+    default:   /* salida de printf (MESSAGE_HOST_STDOUT...): no hay a quien mandarla */
+        break;
+    }
+    return 0;
+}
+
+static int local_recv(uint16_t *type, void **data, unsigned int *length)
+{
+    if (lq_head == lq_tail) {
+        /* mientras la Pi manda el juego, seguir diciendo que "lo esta descomprimiendo" para que no salte el error;
+         * al llegar el juego, la NetDIMM pide reiniciar (orden 7 del buzon) */
+        if (l_waiting && ticks_to_millisecs(gettime() - l_last) >= 1000) {
+            l_last = gettime();
+            lq_push(L_UNPACK_PROGRESS, 0, 0);
+        } else {
+            return -5;
+        }
+    }
+    *type = lq[lq_head].type;
+    *length = lq[lq_head].len;
+    *data = 0;
+    if (lq[lq_head].len) {
+        *data = malloc(lq[lq_head].len);
+        memcpy(*data, lq[lq_head].data, lq[lq_head].len);
+    }
+    lq_head = (lq_head + 1) % LQ;
+    return 0;
+}
+
 #define MESSAGE_HEADER_LENGTH 8
 #define MAX_MESSAGE_DATA_LENGTH (MAX_PACKET_LENGTH - MESSAGE_HEADER_LENGTH)
 #define MESSAGE_ID_LOC 0
@@ -73,6 +161,7 @@ void message_free()
 
 int message_send(uint16_t type, void * data, unsigned int length)
 {
+    return local_send(type, data, length);   /* osm-triforce: ver "Pi local" arriba */
     uint8_t buffer[MAX_PACKET_LENGTH];
     static uint16_t sequence = 1;
 
@@ -130,6 +219,7 @@ int message_send(uint16_t type, void * data, unsigned int length)
 
 int message_recv(uint16_t *type, void ** data, unsigned int *length)
 {
+    return local_recv(type, data, length);   /* osm-triforce: ver "Pi local" arriba */
     // Figure out if there is a packet worth assembling. This is a really gross,
     // inefficient algorithm, but whatever its good enough for now.
     uint8_t *reassembled_data = 0;
