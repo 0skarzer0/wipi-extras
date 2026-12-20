@@ -21,11 +21,14 @@ import subprocess
 import sys
 import time
 
-import yaml
-from netdimm import NetDimm, NetDimmException, Message, send_message, receive_message, MESSAGE_HOST_STDOUT, MESSAGE_HOST_STDERR
-
 HERE = os.path.dirname(os.path.realpath(__file__))
 sys.path.insert(0, HERE)
+# netdimm está en dm_netboot/, no instalado: netdimm_menu lo ve porque su lanzador añade esa carpeta,
+# pero tras el os.execv de patch_netdimm_menu.py hay que añadirla aquí.
+sys.path.insert(1, os.path.dirname(HERE))
+
+import yaml  # noqa: E402
+from netdimm import NetDimm, NetDimmException, Message, send_message, receive_message, MESSAGE_HOST_STDOUT, MESSAGE_HOST_STDERR  # noqa: E402
 import menu_data  # noqa: E402
 
 ROOT = os.path.realpath(os.path.join(HERE, ".."))
