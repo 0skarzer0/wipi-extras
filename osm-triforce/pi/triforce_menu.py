@@ -33,6 +33,10 @@ sys.path.insert(1, os.path.dirname(HERE))
 
 import yaml  # noqa: E402
 from netdimm import NetDimm, NetDimmException  # noqa: E402
+try:
+    from netdimm import CRCStatusEnum  # noqa: E402
+except ImportError:
+    from netdimm.netdimm import CRCStatusEnum  # noqa: E402
 import menu_data  # noqa: E402
 
 ROOT = os.path.realpath(os.path.join(HERE, ".."))
@@ -63,8 +67,17 @@ POLL = 0.5
 # estorbar el arranque). Si es otra cosa, se manda el menu a los SETTLE_WAIT s. Mandar mientras la Triforce arranca
 # la deja en negro, y un menu ya en marcha (o caido) no se reinicia con la orden de la NetDIMM: por eso no se
 # reenvia nunca por falta de senales de vida (MAX_RESENDS = 0); el aviso (tipo 3) solo se apunta en el registro.
+#
+# Y la causa de fondo (2026-12-21): la memoria de la NetDIMM es RAM normal y al apagar conserva casi todo, con bits
+# cambiados. Los juegos van con CRC y al encender no pasan la comprobacion: error 31. El menu iba sin CRC (como en
+# NAOMI) y la Triforce arrancaba la imagen estropeada (caidas en FreeType). Ahora va con CRC, y al encender se espera a
+# que la NetDIMM acabe de comprobarlo (CRC_WAIT como mucho): INVALID = error 31 en pantalla, se manda el menu a los
+# ERR31_MARGIN s; VALID = la imagen esta bien y la Triforce la arranca (si es el menu se adopta; si es un juego, se
+# manda el menu a los SETTLE_WAIT s). DISABLED (menu viejo, sin CRC): no se puede saber; como un juego.
 ADOPT_WAIT = 30
 SETTLE_WAIT = 120
+CRC_WAIT = 180
+ERR31_MARGIN = 5
 ALIVE_TIMEOUT = 60
 MAX_RESENDS = 0
 RETRY = "reintentar"
@@ -291,6 +304,24 @@ def menu_in_dimm(ip, base_len):
         return None
 
 
+def crc_status_after_boot(ip):
+    """Estado del CRC de la imagen de la DIMM cuando la NetDIMM termina de comprobarlo al encender."""
+    t0 = time.time()
+    last = None
+    while time.time() - t0 < CRC_WAIT:
+        try:
+            st = NetDimm(ip).info().game_crc_status
+            if st != last:
+                print(f"CRC de la DIMM: {st.name}")
+                last = st
+            if st != CRCStatusEnum.STATUS_CHECKING:
+                return st
+        except (NetDimmException, AttributeError, OSError) as e:
+            print(f"No he podido leer el estado de la DIMM: {e}")
+        time.sleep(2.0)
+    return last
+
+
 def clear_records(ip):
     """Borra eleccion, TFGO y % (+0x80..+0x120) de una vez anterior con el mismo numero (menu que ya estaba)."""
     netdimm = NetDimm(ip)
@@ -404,11 +435,18 @@ def main():
         games = game_list(os.path.abspath(args.romdir))
         if settle:
             settle = False
-            print(f"Triforce recien encendida: espero {ADOPT_WAIT} s y miro que tiene la DIMM")
-            time.sleep(ADOPT_WAIT)
-            with open(args.exe, "rb") as f:
-                base_len = len(f.read())
-            stale = menu_in_dimm(args.ip, base_len)
+            status = crc_status_after_boot(args.ip)
+            if status in (CRCStatusEnum.STATUS_INVALID, CRCStatusEnum.STATUS_BAD_MEMORY):
+                print(f"La imagen de la DIMM no pasa el CRC (error 31): mando el menu a los {ERR31_MARGIN} s")
+                time.sleep(ERR31_MARGIN)
+                stale = None
+            elif status == CRCStatusEnum.STATUS_VALID:
+                with open(args.exe, "rb") as f:
+                    base_len = len(f.read())
+                time.sleep(ADOPT_WAIT)
+                stale = menu_in_dimm(args.ip, base_len)
+            else:
+                stale = None
             if stale:
                 nonce, names, head = stale
                 print(f"La DIMM ya tiene el menu ({len(names)} juegos, numero {nonce:08x}): no lo mando")
@@ -430,8 +468,9 @@ def main():
                 elif not args.persistent:
                     return 0
                 continue
-            print(f"La DIMM no tiene el menu: lo mando a los {SETTLE_WAIT} s de encender")
-            time.sleep(max(0, SETTLE_WAIT - ADOPT_WAIT))
+            if status not in (CRCStatusEnum.STATUS_INVALID, CRCStatusEnum.STATUS_BAD_MEMORY):
+                print(f"La DIMM no tiene el menu ({status}): lo mando dentro de {SETTLE_WAIT} s")
+                time.sleep(SETTLE_WAIT)
         print(f"{len(games)} juegos de Triforce")
         nonce = random.randint(1, 0xFFFFFFFF)
         image = build_menu(games, s, args, force_players, nonce)
@@ -440,7 +479,7 @@ def main():
         try:
             print("Mandando el menu a la NetDIMM...")
             netdimm = NetDimm(args.ip, log=print if args.verbose else None)
-            netdimm.send(image, disable_crc_check=True)
+            netdimm.send(image)   # con CRC: al encender, una imagen estropeada da error 31 en vez de caerse
             netdimm.reboot()
             game = wait_selection(args.ip, games, s, nonce, image[:32], watch=resends < MAX_RESENDS)
         except NetDimmException as e:

@@ -81,7 +81,19 @@ DIMM por DI (la posición en la DIMM es la del fichero). Formato del bloque: cab
   espera la elección de ese menú (traduciendo el índice a los juegos actuales por nombre y serie). Si la DIMM tiene
   otra cosa, manda el menú a los 120 s (`SETTLE_WAIT`); un juego que sepa reiniciarse por el buzón (Mario Kart, MAME)
   pasa al menú. Nunca se reenvía por falta del aviso de vida (`MAX_RESENDS = 0`); el aviso solo queda en el
-  registro ("El menu esta en marcha"). Probado con una NetDIMM falsa; **en la placa, pendiente**.
+  registro ("El menu esta en marcha").
+  4. Adoptado así, el menú también se cayó en FreeType (intérprete de TrueType, `Ins_IP`) con la imagen entera.
+     **Causa de fondo:** la memoria de la NetDIMM es RAM normal; al apagar conserva casi todo, pero con bits cambiados
+     (por eso la cabecera y el número se leían bien y la fuente, lo más grande, salía mal). Los juegos van con CRC y
+     al encender no lo pasan: **error 31**. El menú iba sin CRC (`disable_crc_check=True`, como en NAOMI) y la
+     Triforce arrancaba la imagen estropeada.
+
+  Arreglo final: el menú se manda **con CRC**, y al encender la Pi pregunta a la NetDIMM el estado del CRC
+  (`info().game_crc_status`) hasta que deja de ser CHECKING (180 s como mucho). INVALID / BAD_MEMORY = error 31 en
+  pantalla: manda el menú a los 5 s (lo que se hacía a mano). VALID: la imagen está bien y la Triforce la arranca;
+  si es el menú lo adopta, si es un juego manda el menú a los 120 s. DISABLED (imagen sin CRC, de antes): como un
+  juego. Probado con una NetDIMM falsa; **en la placa, pendiente** (la primera vez, con el menú viejo sin CRC en la
+  DIMM, puede volver a caerse: apagar y encender otra vez).
 - **Tras un cuelgue**, apagar y encender solo la Triforce deja pantalla negra después de "Initializing media board";
   reiniciando a la vez la Pi y la Triforce sale el error 31 (NetDIMM sin juego) y todo vuelve a ir. Sin investigar.
 - El error 31 ("This game is not acceptable by main board") al encender sin juego por defecto es normal.
