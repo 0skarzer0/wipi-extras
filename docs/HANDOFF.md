@@ -66,7 +66,7 @@ Para retomar el trabajo en otra sesión (Claude u otra persona).
   rellena hasta 32 MB, y el menú no habla por el buzón (la NetDIMM no recoge sus respuestas ni le pasa la orden 7):
   deja la elección en la DIMM y la Pi, al terminar de mandar el juego, escribe "TFGO" para que se reinicie. Detalle en
   el README de osm-triforce, "Lo aprendido en la placa". Instalar: `install.sh triforce` (necesita
-  `build/menu-base.bin` hecho en el PC con `tools/empaquetar.py`; no se sube). Mario Kart arranca desde el menú (E20 quitado en su test; los ajustes se conservan al cambiar de juego; prueba 4 superada con él) y cambia la IP de la NetDIMM a
+  `build/menu-base.bin` hecho en el PC con `tools/empaquetar.py`; no se sube). Mario Kart arranca desde el menú (E20 quitado en su test; los ajustes se pierden si se carga otro juego de Sega, como F-Zero AX: hace falta parche; prueba 4 superada con él) y cambia la IP de la NetDIMM a
   192.168.29.150: `install.sh dimm-alias` lo resuelve en la Pi (instalado en la .250). Siguiente: prueba 3 (volver al menú
   al apagar y encender) y 4 (cambiar de juego desde la web en marcha). Notas de los juegos al final de
   [menu-triforce.md](menu-triforce.md).
