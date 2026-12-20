@@ -470,7 +470,7 @@ static void mbox_handle(void)
         if (id == 7) reboot = 1;
     }
     if (answer) {
-        for (int t = 0; t < 10; t++) {    /* esperar a que la casilla de respuestas este libre */
+        for (int t = 0; t < 3; t++) {     /* casilla de respuestas libre (en la placa la NetDIMM no la vacia: pocos intentos) */
             bz_exec();
             memset(bz_buf, 0, 32);
             if (!di_read(bz_base + 0x20, 32, bz_buf) || !(bz_buf[2] | bz_buf[3])) break;
@@ -509,18 +509,15 @@ static void mbox_poll(void)
     if (!(ok = di_read(bz_base, 32, bz_buf))) goto fin;
     bz_polls++;
     if ((bz_buf[2] | bz_buf[3]) && !(bz_buf[3] & 0x80)) {
-        /* La peticion se queda en la casilla: si es la misma que la ultima y la NetDIMM aun no ha recogido
-         * nuestra respuesta, no contestar otra vez. */
-        static u8 prev[32];
-        static u8 slot[32] __attribute__((aligned(32)));
-        if (!memcmp(prev, bz_buf, 32)) {
-            bz_exec();
-            memset(slot, 0, 32);
-            if (di_read(bz_base + 0x20, 32, slot) && (slot[2] | slot[3])) goto fin;
-        }
-        memcpy(prev, bz_buf, 32);
         bz_reqs++;
         mbox_handle();
+        /* Como Sega (Mario Kart 0x802506f0): tras atender la peticion, 32 ceros en su casilla. Sin esto la
+         * siguiente peticion igual (la Pi lee varias veces el mismo registro) no se distingue de la vieja. */
+        static u8 zero[32] __attribute__((aligned(32)));
+        memset(zero, 0, 32);
+        bz_exec();
+        di_write(bz_base, 32, zero);
+        bz_exec();
     }
 fin:
     di_tmo = old;
