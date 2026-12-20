@@ -62,7 +62,8 @@ DIMM por DI (la posición en la DIMM es la del fichero). Formato del bloque: cab
   192.168.29.150, redirige allí lo que vaya a 10.0.0.3 (iptables). La web, el wipiloader y el menú no se enteran.
   Probado el 2026-12-20: con Mario Kart en marcha la Pi lee la NetDIMM por 10.0.0.3.
 - **Mario Kart E20 (Wheel error):** se quita en su menú de test, Game Options: STEERING POWER OFF y CAMERA OFF (con
-  GAME MODE NON CARD GAME). Falta ver si se conserva tras cargar otro juego.
+  GAME MODE NON CARD GAME). Se conserva tras cargar otro juego (MAME y vuelta a Mario Kart, 2026-12-20).
+- **Prueba 4 superada con Mario Kart:** con el juego en marcha, On Screen Menu desde la web lo reinicia en el menú.
 - Plan B si hiciera falta (información de foros, sin comprobar aquí): reiniciar la placa con un relé desde un GPIO de
   la Pi (`relaymode` de WiPi); se citan firmware 4.01/4.02 y puentes JP1 1-2, JP2 1-2, JP3 2-3 en la NetDIMM.
 
