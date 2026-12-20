@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
 """Deja romsinfo.csv de WiPi listo para el menu de Triforce.
 
-- Activa (columna enabled = Yes) los juegos de Triforce que trae WiPi: F-Zero AX, Mario Kart Arcade GP 1 y 2,
-  Virtua Striker 2002 y 4.
-- Anade las filas del MAME 2003 y del F-Zero GX para Triforce (proyecto triforce-crazytaxi). Si ya estan, pone el
-  sistema y enabled y rellena las columnas vacias (con --force, todas).
+- Activa (columna enabled = Yes) los Mario Kart Arcade GP 1 y 2 si ya tienen fila.
+- Anade las filas del MAME 2003 y del F-Zero GX para Triforce (proyecto triforce-crazytaxi), F-Zero AX (y Monster
+  Ride) y Virtua Striker 2002 y 4 Ver.2006 (no todas las versiones de WiPi traen fila para ellos). Si ya estan, pone
+  el sistema y enabled y rellena las columnas vacias (con --force, todas).
 - Copia sus fotos (carpeta imagenes/ junto a este script) a /boot/config/images, sin pisar otras.
 - Avisa de los juegos sin fichero en /boot/roms y de los ficheros tf-*.bin.gz sin fila.
 
@@ -24,8 +24,7 @@ IMAGES = "/boot/config/images"
 ROMS = "/boot/roms"
 HERE = os.path.dirname(os.path.realpath(__file__))
 
-STOCK = ["tf-fzeroax_SBGG.bin.gz", "tf-mariokartarcadegp_SBKP.bin.gz", "tf-mariokartarcadegp2_SBNL.bin.gz",
-         "tf-virtuastriker2002_SBEY.bin.gz", "tf-virtuastriker4ver2006_SBLK.bin.gz"]
+STOCK = ["tf-mariokartarcadegp_SBKP.bin.gz", "tf-mariokartarcadegp2_SBNL.bin.gz"]
 
 # System,romname,image,video,description,lcd_description,manufacturer,year,genre,rating,orientation,controls,
 # enabled,favourite,openjvs,openffb,game_id,audit_name
@@ -36,6 +35,18 @@ NEW = [
     ["Sega Triforce", "tf-fzerogx_triforce.bin.gz", "tf-fzerogx.png", "", "F-Zero GX Triforce", "F-Zero GX\\nTriforce",
      "Amusement Vision", "2003", "Driving", "Other - NR (Not Rated)", "Horizontal", "Analog (Driving)", "Yes", "No",
      "generic-driving", "generic-driving-no-ffb-support", "GFZE", "tf-fzerogx_triforce.bin.gz"],
+    ["Sega Triforce", "tf-fzeroax_SBGG.bin.gz", "", "", "F-Zero AX", "F-Zero AX",
+     "Sega / Amusement Vision", "2003", "Driving", "Other - NR (Not Rated)", "Horizontal", "Analog (Driving)", "Yes", "No",
+     "generic", "none", "SBGG", "tf-fzeroax_SBGG.bin.gz"],
+    ["Sega Triforce", "tf-fzeroax_monster_ride_SBHA.bin.gz", "", "", "F-Zero AX Monster Ride", "F-Zero AX\\nMonster Ride",
+     "Sega / Amusement Vision", "2004", "Driving", "Other - NR (Not Rated)", "Horizontal", "Analog (Driving)", "Yes", "No",
+     "generic", "none", "SBHA", "tf-fzeroax_monster_ride_SBHA.bin.gz"],
+    ["Sega Triforce", "tf-virtuastriker2002_SBEY.bin.gz", "", "", "Virtua Striker 2002", "Virtua Striker\\n2002",
+     "Sega", "2002", "Sports", "Other - NR (Not Rated)", "Horizontal", "Digital (Stick)", "Yes", "No",
+     "generic", "none", "SBEY", "tf-virtuastriker2002_SBEY.bin.gz"],
+    ["Sega Triforce", "tf-virtuastriker4ver2006_SBLK.bin.gz", "", "", "Virtua Striker 4 Ver.2006", "Virtua Striker 4\\nVer.2006",
+     "Sega", "2006", "Sports", "Other - NR (Not Rated)", "Horizontal", "Digital (Stick)", "Yes", "No",
+     "generic", "none", "SBLK", "tf-virtuastriker4ver2006_SBLK.bin.gz"],
 ]
 SYSTEM, ENABLED = 0, 12
 
@@ -109,6 +120,8 @@ def main():
                 f.write(new)
             os.replace(path + ".tmp", path)
     for row in NEW:
+        if not row[2]:
+            continue
         src, dst = os.path.join(HERE, "imagenes", row[2]), os.path.join(IMAGES, row[2])
         if os.path.exists(dst):
             print(f"{dst}: ya esta")
