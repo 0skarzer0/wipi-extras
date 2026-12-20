@@ -69,7 +69,10 @@ DIMM por DI (la posición en la DIMM es la del fichero). Formato del bloque: cab
   192.168.29.150, redirige allí lo que vaya a 10.0.0.3 (iptables). La web, el wipiloader y el menú no se enteran.
   Probado el 2026-12-20: con Mario Kart en marcha la Pi lee la NetDIMM por 10.0.0.3.
 - **Mario Kart E20 (Wheel error):** se quita en su menú de test, Game Options: STEERING POWER OFF y CAMERA OFF (con
-  GAME MODE NON CARD GAME). Se conserva tras cargar el MAME, pero **no tras otro juego de Sega**: después de F-Zero AX vuelve el E20 (2026-12-20). Hace falta un parche.
+  GAME MODE NON CARD GAME). Se conserva tras cargar el MAME, pero **no tras otro juego de Sega**: después de F-Zero AX vuelve el E20 (2026-12-20).
+  Resuelto con el parche de [mkgp-triforce](https://github.com/0skarzer0/mkgp-triforce) (`parchear_mkgp1.py`,
+  probado en placa el 2026-12-20): sin E20, sin cambio de IP (ya no hace falta `dimm-alias` para Mario Kart), sin la
+  espera de LINK PCB ID, free play forzado, START y palanca = ITEM/CANCEL y luz de START. Receta completa allí.
 - **Prueba 4 superada con Mario Kart:** con el juego en marcha, On Screen Menu desde la web lo reinicia en el menú.
 - Plan B si hiciera falta (información de foros, sin comprobar aquí): reiniciar la placa con un relé desde un GPIO de
   la Pi (`relaymode` de WiPi); se citan firmware 4.01/4.02 y puentes JP1 1-2, JP2 1-2, JP3 2-3 en la NetDIMM.
@@ -117,7 +120,8 @@ para las DIMM de Triforce.
    Para Mario Kart Arcade GP 1 y 2: como en la Type 3, hay que desactivar en su menú de test la cámara, el force
    feedback y el lector de tarjetas, o no arrancan (aviso de quienes los pasaron a Type 1, arcade-projects,
    24-dic-2020). Camino en el test: Game Options > Enter Game Test > Camera OFF; opcional, Game Mode "Non Card
-   Game". La cuenta atrás de 60 s del juego en red se salta pulsando cualquier botón.
+   Game". La cuenta atrás de 60 s del juego en red se salta pulsando cualquier botón. Con el parche de
+   [mkgp-triforce](https://github.com/0skarzer0/mkgp-triforce) (Mario Kart GP 1) nada de esto hace falta.
 3. **Al apagar y encender vuelve el menú** (`netdimm_menu.py --persistent`, como en NAOMI).
 4. **Secundario: cargar otro juego desde la web mientras se juega** a uno de Triforce. Es lo de siempre de WiPi, no
    depende de este menú; con algunos juegos (Mario Kart GP) la Triforce solo lo acepta en el logo o en el menú de
