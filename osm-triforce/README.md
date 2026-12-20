@@ -26,6 +26,7 @@ ajustes). Lo que en NAOMI hace libnaomi, aquí lo hace una capa propia:
 | `pi/triforce_menu.py` | En la Pi: hace la lista, manda el menú, lee de la DIMM el juego elegido, lo lanza con `wipiloader.py` y avisa al menú para que se reinicie |
 | `pi/csv_triforce.py` | Deja `romsinfo.csv` listo: activa los 5 juegos de Triforce de WiPi y añade el MAME y el F-Zero GX con sus fotos (`pi/imagenes/`) |
 | `pi/patch_netdimm_progress.py` | Parche en `netdimm.py` de WiPi para la barra de carga (ver "Lo aprendido en la placa") |
+| `pi/patch_dimms_php.py` | Parche en `dimms.php` de WiPi: "On-Screen Menu" como juego por defecto también en las DIMM de Triforce |
 | `pi/patch_netdimm_menu.py` | Gancho en `netdimm_menu.py` de WiPi: si la DIMM es `Sega Triforce`, pasa a `triforce_menu.py` |
 
 ### Dónde están los datos
@@ -122,7 +123,11 @@ para las DIMM de Triforce.
    24-dic-2020). Camino en el test: Game Options > Enter Game Test > Camera OFF; opcional, Game Mode "Non Card
    Game". La cuenta atrás de 60 s del juego en red se salta pulsando cualquier botón. Con el parche de
    [mkgp-triforce](https://github.com/0skarzer0/mkgp-triforce) (Mario Kart GP 1) nada de esto hace falta.
-3. **Al apagar y encender vuelve el menú** (`netdimm_menu.py --persistent`, como en NAOMI).
+3. **Al apagar y encender vuelve el menú** (`netdimm_menu.py --persistent`, como en NAOMI). Hace falta poner el menú
+   como juego por defecto de la DIMM: la web de WiPi (`dimms.php`) solo ofrecía "On-Screen Menu" a las DIMM "Sega
+   Naomi"; `install.sh triforce` la parchea (`pi/patch_dimms_php.py`) para que salga también en "Sega Triforce". El
+   resto ya valía: `singleboot.py` lanza `menulauncher.py` al arrancar la Pi, y para que el menú vuelva al encender
+   solo la Triforce, en Options, **OSM Mode = replay** (`--persistent`).
 4. **Secundario: cargar otro juego desde la web mientras se juega** a uno de Triforce. Es lo de siempre de WiPi, no
    depende de este menú; con algunos juegos (Mario Kart GP) la Triforce solo lo acepta en el logo o en el menú de
    test; si pasa, probar el relé (`relaymode`).

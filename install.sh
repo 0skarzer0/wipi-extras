@@ -82,6 +82,8 @@ install_triforce() {
     python3 osm-triforce/pi/patch_netdimm_menu.py "$NB/scripts/netdimm_menu.py"
     # Barra de carga: netdimm.py escribe el % en la DIMM mientras manda el juego (solo si el menú lo pide)
     python3 osm-triforce/pi/patch_netdimm_progress.py "$NB/netdimm/netdimm.py"
+    # Web: "On-Screen Menu" como juego por defecto también para las DIMM de Triforce
+    python3 osm-triforce/pi/patch_dimms_php.py /var/www/html/dimms.php
     python3 -m py_compile "$NB/netdimm/netdimm.py"
     python3 -m py_compile "$NB/scripts/netdimm_menu.py" "$NB/scripts/triforce_menu.py" "$NB/scripts/menu_data.py"
     # Juegos de Triforce activos en romsinfo.csv, más el MAME y el F-Zero GX, con sus fotos.
@@ -92,6 +94,7 @@ undo_triforce() {
     echo "== Sin menú de Triforce"
     python3 osm-triforce/pi/patch_netdimm_menu.py "$NB/scripts/netdimm_menu.py" --undo
     python3 osm-triforce/pi/patch_netdimm_progress.py "$NB/netdimm/netdimm.py" --undo
+    python3 osm-triforce/pi/patch_dimms_php.py /var/www/html/dimms.php --undo
 }
 
 install_dimm_alias() {
