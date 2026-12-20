@@ -50,6 +50,8 @@ MIN_IMAGE = 32 << 20
 # Avisos del menu en la DIMM (src/tf_main.c, tf_host_post): dos registros de 0x80 bytes, big-endian, 4 KB por
 # debajo del buzon (tamano de la DIMM - 0x700000). +0x00 ajustes, +0x80 eleccion.
 HOST_REC_MAGIC = b"TFM1"
+HOST_GO_MAGIC = b"TFGO"      # lo escribe la Pi en +0x100 al terminar de mandar el juego
+HOST_GO_OFFSET = 0x100
 MAILBOX_FROM_TOP = 0x700000
 HOST_AREA_BELOW_MAILBOX = 0x1000
 BOOT_WAIT = 25          # segundos tras el reinicio antes de leer la DIMM (SegaBoot cargando el menu)
@@ -163,12 +165,42 @@ def build_menu(games, s, args, force_players, nonce=0):
     return menu_data.build(base, [(g[1], g[2], g[3]) for g in games], settings, thumbs, font)
 
 
-def launch_game(ip, game):
-    """Como la web (load.php): wipiloader.py ROM DIMM RELAYMODE ZEROMODE OPENJVS OPENFFB."""
+def launch_game(ip, game, nonce=0):
+    """Como la web (load.php): wipiloader.py ROM DIMM RELAYMODE ZEROMODE OPENJVS OPENFFB. Al terminar de mandar el
+    juego (WiPi escribe COMPLETE en /var/log/progress_IP), deja "TFGO" en la DIMM para que el menu se reinicie: en la
+    placa la NetDIMM no le pasa la orden de reinicio."""
     cmd = [sys.executable, WIPILOADER, game[0], ip, read_text("/sbin/piforce/relaymode.txt", "relayoff"),
            read_text("/sbin/piforce/zeromode.txt", "hackoff"), game[4] or "generic", game[5] or "generic"]
     print("Lanzando", " ".join(cmd))
-    subprocess.run(cmd)
+    progress = f"/var/log/progress_{ip}"
+    start = time.time()
+    proc = subprocess.Popen(cmd)
+    while time.time() - start < 20 * 60:
+        try:
+            if os.path.getmtime(progress) >= start and read_text(progress).endswith("COMPLETE"):
+                break
+        except OSError:
+            pass
+        if proc.poll() is not None and time.time() - start > 5:
+            try:
+                if os.path.getmtime(progress) >= start:
+                    break
+            except OSError:
+                pass
+            print("wipiloader ha terminado sin mandar el juego")
+            return
+        time.sleep(1.0)
+    else:
+        print("El envio no ha terminado en 20 minutos")
+        return
+    time.sleep(1.0)
+    try:
+        netdimm = NetDimm(ip)
+        area = host_area(netdimm)
+        netdimm.send_chunk(area + HOST_GO_OFFSET, HOST_GO_MAGIC + struct.pack(">I", nonce) + b"\0" * 24)
+        print("Juego mandado: aviso al menu para que se reinicie")
+    except NetDimmException as e:
+        print(f"No se pudo avisar al menu: {e}")
 
 
 def host_area(netdimm):
@@ -300,7 +332,7 @@ def main():
         except NetDimmException as e:
             print(f"Fallo con la NetDIMM: {e}")
         if game is not None:
-            launch_game(args.ip, game)
+            launch_game(args.ip, game, nonce)
         if not args.persistent:
             return 0
         if game is not None:

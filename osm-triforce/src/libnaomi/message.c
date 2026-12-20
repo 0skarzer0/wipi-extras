@@ -47,6 +47,7 @@ int zlib_decompress(uint8_t *compressed, unsigned int compressedlen, uint8_t *de
 #include <gctypes.h>
 #include <ogc/lwp_watchdog.h>
 int tf_host_post(unsigned int kind, unsigned int index, const void *cfg64);
+extern volatile int tf_host_waiting;   /* tf_main.c: vigilar el aviso de la Pi */
 #define L_SELECTION 0x1000
 #define L_LOAD_SETTINGS 0x1001
 #define L_LOAD_SETTINGS_ACK 0x1002
@@ -80,6 +81,7 @@ static int local_send(uint16_t type, void *data, unsigned int length)
         tf_host_post(1, idx, 0);
         lq_push(L_UNPACK_PROGRESS, 0, 0);
         l_waiting = 1;
+        tf_host_waiting = 1;
         l_last = gettime();
         break;
     }

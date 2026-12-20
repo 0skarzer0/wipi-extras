@@ -219,6 +219,21 @@ int tf_host_post(u32 kind, u32 index, const void *cfg64)
     return ok ? 0 : -2;
 }
 
+/* Tras elegir juego (message.c, "Pi local") el menu espera a que la Pi lo mande. En la placa no llega la orden 7 de
+ * reinicio del buzon (2026-12-20), asi que la Pi, al terminar de mandar el juego, escribe "TFGO" + su numero en
+ * +0x100 de la misma zona y el menu se reinicia (SegaBoot carga el juego nuevo). */
+volatile int tf_host_waiting;
+static int host_go_seen(void)
+{
+    static u8 b[32] __attribute__((aligned(32)));
+    if (bz_st != 1 || bz_base < 0x2000) return 0;
+    memset(b, 0, 32);
+    if (!di_read(bz_base - 0x1000 + 0x100, 32, b)) return 0;
+    u32 *w = (u32 *)b;
+    u32 nonce = (tf_config_ram && cfg_len >= 64) ? *(u32 *)(tf_config_ram + 60) : 0;
+    return w[0] == 0x5446474Fu && w[1] == nonce;
+}
+
 /* ---------------------------------------------------------------- JVS (de mame2003-triforce, probado en placa) */
 static u32 si_out[32] __attribute__((aligned(32)));
 static u32 si_in[32] __attribute__((aligned(32)));
@@ -587,6 +602,11 @@ static void *mbox_thread(void *arg)
         tf_di_lock();
         mbox_poll();
         if (++n >= 500000 / MBOX_PERIOD_US) { n = 0; dimm_watch(); }
+        static int g;
+        if (tf_host_waiting && ++g >= 250000 / MBOX_PERIOD_US) {
+            g = 0;
+            if (host_go_seen()) { tf_di_unlock(); tf_reboot("la Pi ha mandado el juego"); }
+        }
         tf_di_unlock();
         usleep(MBOX_PERIOD_US);
     }
