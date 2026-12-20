@@ -25,6 +25,7 @@ ajustes). Lo que en NAOMI hace libnaomi, aquí lo hace una capa propia:
 | `tools/menu_data.py` | Añade a la imagen la lista de juegos, los ajustes y las fotos, en big-endian |
 | `pi/triforce_menu.py` | En la Pi: hace la lista, manda el menú, lee de la DIMM el juego elegido, lo lanza con `wipiloader.py` y avisa al menú para que se reinicie |
 | `pi/csv_triforce.py` | Deja `romsinfo.csv` listo: activa los 5 juegos de Triforce de WiPi y añade el MAME y el F-Zero GX con sus fotos (`pi/imagenes/`) |
+| `pi/patch_netdimm_progress.py` | Parche en `netdimm.py` de WiPi para la barra de carga (ver "Lo aprendido en la placa") |
 | `pi/patch_netdimm_menu.py` | Gancho en `netdimm_menu.py` de WiPi: si la DIMM es `Sega Triforce`, pasa a `triforce_menu.py` |
 
 ### Dónde están los datos
@@ -53,6 +54,12 @@ DIMM por DI (la posición en la DIMM es la del fichero). Formato del bloque: cab
 - **Reinicio:** al acabar el envío del juego (WiPi escribe `COMPLETE` en `/var/log/progress_IP`) la Pi escribe
   `"TFGO"` + el número del envío en +0x100 de esa zona con `send_chunk`; el menú la mira cuatro veces por segundo
   mientras espera y se reinicia con `SYS_HOTRESET`. El SegaBoot carga el juego nuevo.
+- **Barra de carga** (como en NAOMI): mientras WiPi manda el juego, su `netdimm.py`, parcheado por
+  `pi/patch_netdimm_progress.py` (lo hace `install.sh triforce`), escribe por la misma conexión del envío `"TFPR"` +
+  número del envío + % en +0x110 de esa zona, uno por cada 1 %. Solo lo hace si `triforce_menu.py` ha dejado
+  `/run/tfmenu_progress_IP`; si no, `netdimm.py` hace lo de siempre. El menú lo pasa a su pantalla "Loading game..."
+  (`LOAD_PROGRESS` y `scratch1`, en `src/libnaomi/message.c`). Probado en Dolphin y con un envío simulado; **sin
+  probar en placa**.
 - **Tras un cuelgue**, apagar y encender solo la Triforce deja pantalla negra después de "Initializing media board";
   reiniciando a la vez la Pi y la Triforce sale el error 31 (NetDIMM sin juego) y todo vuelve a ir. Sin investigar.
 - El error 31 ("This game is not acceptable by main board") al encender sin juego por defecto es normal.

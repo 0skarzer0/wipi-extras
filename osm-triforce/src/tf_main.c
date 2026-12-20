@@ -223,6 +223,9 @@ int tf_host_post(u32 kind, u32 index, const void *cfg64)
  * reinicio del buzon (2026-12-20), asi que la Pi, al terminar de mandar el juego, escribe "TFGO" + su numero en
  * +0x100 de la misma zona y el menu se reinicia (SegaBoot carga el juego nuevo). */
 volatile int tf_host_waiting;
+/* Mientras WiPi manda el juego, su netdimm.py (con pi/patch_netdimm_progress.py) escribe "TFPR" + numero + % en
+ * +0x110, por la misma conexion del envio. -1 = todavia nada. message.c lo pasa a la barra de carga del menu. */
+volatile int tf_host_pct = -1;
 static int host_go_seen(void)
 {
     static u8 b[32] __attribute__((aligned(32)));
@@ -231,6 +234,7 @@ static int host_go_seen(void)
     if (!di_read(bz_base - 0x1000 + 0x100, 32, b)) return 0;
     u32 *w = (u32 *)b;
     u32 nonce = (tf_config_ram && cfg_len >= 64) ? *(u32 *)(tf_config_ram + 60) : 0;
+    if (w[4] == 0x54465052u && w[5] == nonce && w[6] <= 100) tf_host_pct = (int)w[6];
     return w[0] == 0x5446474Fu && w[1] == nonce;
 }
 

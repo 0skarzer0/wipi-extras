@@ -52,6 +52,7 @@ MIN_IMAGE = 32 << 20
 HOST_REC_MAGIC = b"TFM1"
 HOST_GO_MAGIC = b"TFGO"      # lo escribe la Pi en +0x100 al terminar de mandar el juego
 HOST_GO_OFFSET = 0x100
+HOST_PROGRESS_OFFSET = 0x110  # "TFPR" + numero + %: lo escribe netdimm.py parcheado (patch_netdimm_progress.py)
 MAILBOX_FROM_TOP = 0x700000
 HOST_AREA_BELOW_MAILBOX = 0x1000
 BOOT_WAIT = 25          # segundos tras el reinicio antes de leer la DIMM (SegaBoot cargando el menu)
@@ -173,7 +174,25 @@ def launch_game(ip, game, nonce=0):
            read_text("/sbin/piforce/zeromode.txt", "hackoff"), game[4] or "generic", game[5] or "generic"]
     print("Lanzando", " ".join(cmd))
     progress = f"/var/log/progress_{ip}"
+    # Para la barra de carga del menu: netdimm.py (parcheado) escribe el % en la DIMM si encuentra este fichero.
+    hint = f"/run/tfmenu_progress_{ip}"
+    try:
+        area = host_area(NetDimm(ip))
+        with open(hint, "w") as f:
+            f.write(f"{area + HOST_PROGRESS_OFFSET:x} {nonce:x}\n")
+    except OSError:
+        pass
     start = time.time()
+    try:
+        _send_and_wait(cmd, ip, nonce, progress, start)
+    finally:
+        try:
+            os.remove(hint)
+        except OSError:
+            pass
+
+
+def _send_and_wait(cmd, ip, nonce, progress, start):
     proc = subprocess.Popen(cmd)
     while time.time() - start < 20 * 60:
         try:

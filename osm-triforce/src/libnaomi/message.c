@@ -48,6 +48,8 @@ int zlib_decompress(uint8_t *compressed, unsigned int compressedlen, uint8_t *de
 #include <ogc/lwp_watchdog.h>
 int tf_host_post(unsigned int kind, unsigned int index, const void *cfg64);
 extern volatile int tf_host_waiting;   /* tf_main.c: vigilar el aviso de la Pi */
+extern volatile int tf_host_pct;       /* tf_main.c: % del envio que escribe la Pi, -1 si nada */
+#include <naomi/message/packet.h>
 #define L_SELECTION 0x1000
 #define L_LOAD_SETTINGS 0x1001
 #define L_LOAD_SETTINGS_ACK 0x1002
@@ -56,11 +58,13 @@ extern volatile int tf_host_waiting;   /* tf_main.c: vigilar el aviso de la Pi *
 #define L_LOAD_SETTINGS_DATA 0x1005
 #define L_SAVE_SETTINGS_DATA 0x1007
 #define L_SAVE_SETTINGS_ACK 0x1008
+#define L_LOAD_PROGRESS 0x1009
 #define L_UNPACK_PROGRESS 0x100A
 #define LQ 8
 static struct { uint16_t type; uint8_t len; uint8_t data[8]; } lq[LQ];
 static unsigned int lq_head, lq_tail;
 static int l_waiting;            /* tras elegir juego: "la Pi esta preparando el juego" hasta que llegue */
+static int l_loading = -1;       /* ultimo % pasado a la barra de carga (-1: aun en "preparando") */
 static u64 l_last;
 
 static void lq_push(uint16_t type, const void *data, unsigned int len)
@@ -108,12 +112,27 @@ static int local_send(uint16_t type, void *data, unsigned int length)
 
 static int local_recv(uint16_t *type, void **data, unsigned int *length)
 {
+    /* Barra de carga como en NAOMI: la pantalla pasa a "Loading game" con LOAD_PROGRESS (tamano, hecho) y la barra
+     * sigue a scratch1. Tamano 100 y hecho = el % que escribe la Pi. Los datos van en el orden de la CPU, como los
+     * lee screens.c (memcpy). */
+    if (l_waiting && tf_host_pct >= 0 && tf_host_pct != l_loading) {
+        uint32_t d[2] = { 100, (uint32_t)tf_host_pct };
+        if (l_loading < 0) lq_push(L_LOAD_PROGRESS, d, 8);
+        packetlib_write_scratch1(d[1]);
+        l_loading = tf_host_pct;
+        l_last = gettime();
+    }
     if (lq_head == lq_tail) {
-        /* mientras la Pi manda el juego, seguir diciendo que "lo esta descomprimiendo" para que no salte el error;
-         * al llegar el juego, la NetDIMM pide reiniciar (orden 7 del buzon) */
+        /* mientras la Pi manda el juego, seguir diciendo que "lo esta descomprimiendo" (o repetir el %) para que no
+         * salte el error; al terminar, la Pi escribe TFGO y el menu se reinicia (tf_main.c) */
         if (l_waiting && ticks_to_millisecs(gettime() - l_last) >= 1000) {
             l_last = gettime();
-            lq_push(L_UNPACK_PROGRESS, 0, 0);
+            if (l_loading < 0) {
+                lq_push(L_UNPACK_PROGRESS, 0, 0);
+            } else {
+                uint32_t d[2] = { 100, (uint32_t)l_loading };
+                lq_push(L_LOAD_PROGRESS, d, 8);
+            }
         } else {
             return -5;
         }
