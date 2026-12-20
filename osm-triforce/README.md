@@ -92,8 +92,13 @@ DIMM por DI (la posición en la DIMM es la del fichero). Formato del bloque: cab
   (`info().game_crc_status`) hasta que deja de ser CHECKING (180 s como mucho). INVALID / BAD_MEMORY = error 31 en
   pantalla: manda el menú a los 5 s (lo que se hacía a mano). VALID: la imagen está bien y la Triforce la arranca;
   si es el menú lo adopta, si es un juego manda el menú a los 120 s. DISABLED (imagen sin CRC, de antes): como un
-  juego. Probado con una NetDIMM falsa; **en la placa, pendiente** (la primera vez, con el menú viejo sin CRC en la
-  DIMM, puede volver a caerse: apagar y encender otra vez).
+  juego. **Probado en la placa (2026-12-21):** la primera vez, con el menú viejo sin CRC en la DIMM, pantalla negra
+  (esperado: la Pi manda el nuevo, pero el colgado no se reinicia); al apagar y encender otra vez: "Testing game",
+  error 31 (la Pi lee CHECKING y luego INVALID a los 2 s de contestar la NetDIMM), "Loading" (la Pi manda el menú a
+  los 5 s), "Testing" (ahora el CRC pasa) y el menú, que deja su aviso de vida. **Prueba 3 superada.**
+  Ojo: WiPi manda los juegos sin CRC (`wipiloader.py`, `netdimm_send --disable-crc`); si se apaga con un juego en la
+  DIMM, al encender puede arrancarlo estropeado en vez de dar error 31 (sin probar). La Pi manda el menú a los 120 s,
+  y solo pasa al menú si el juego sabe reiniciarse por el buzón y no se ha colgado.
 - **Tras un cuelgue**, apagar y encender solo la Triforce deja pantalla negra después de "Initializing media board";
   reiniciando a la vez la Pi y la Triforce sale el error 31 (NetDIMM sin juego) y todo vuelve a ir. Sin investigar.
 - El error 31 ("This game is not acceptable by main board") al encender sin juego por defecto es normal.
@@ -156,7 +161,8 @@ para las DIMM de Triforce.
    24-dic-2020). Camino en el test: Game Options > Enter Game Test > Camera OFF; opcional, Game Mode "Non Card
    Game". La cuenta atrás de 60 s del juego en red se salta pulsando cualquier botón. Con el parche de
    [mkgp-triforce](https://github.com/0skarzer0/mkgp-triforce) (Mario Kart GP 1) nada de esto hace falta.
-3. **Al apagar y encender vuelve el menú** (`netdimm_menu.py --persistent`, como en NAOMI). Hace falta poner el menú
+3. **Al apagar y encender vuelve el menú** (`netdimm_menu.py --persistent`, como en NAOMI). **Superada el
+   2026-12-21** (ver "Lo aprendido en la placa": el menú va con CRC). Hace falta poner el menú
    como juego por defecto de la DIMM: la web de WiPi (`dimms.php`) solo ofrecía "On-Screen Menu" a las DIMM "Sega
    Naomi"; `install.sh triforce` la parchea (`pi/patch_dimms_php.py`) para que salga también en "Sega Triforce". El
    resto ya valía: `singleboot.py` lanza `menulauncher.py` al arrancar la Pi, y para que el menú vuelva al encender
