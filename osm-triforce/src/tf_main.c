@@ -5,9 +5,8 @@
  *  - Datos del menu (ajustes, lista de juegos, fuente de reserva, fotos): la Pi los pone al final de la imagen y
  *    escribe su posicion en tf_menu_slot (ver tools/menu_data.py). Todos los enteros en big-endian.
  *  - Mensajes con la Pi (protocolo de libnaomi, message.py en la Pi): en NAOMI la NetDIMM pasa a la placa los
- *    peek/poke de la Pi por los registros del cartucho; en la Triforce llegan al buzon como paquetes de red
- *    (0x10 peek, 0x11 poke) y aqui se contestan. El formato exacto de esos paquetes en el buzon esta SIN
- *    COMPROBAR en la placa: ver mbox_handle() y la linea de diagnostico (tf_diag_line).
+ *    peek/poke de la Pi por los registros del cartucho; en la Triforce llegan al buzon con las ordenes de Sega
+ *    (5 = leer 32 bits, 6 = escribir; formato de Mario Kart, ver mbox_handle()). Comprobado en la placa que llegan.
  */
 #include <gccore.h>
 #include <ogc/si.h>
@@ -428,45 +427,59 @@ static u32 le32(const u8 *p) { return p[0] | (p[1] << 8) | (p[2] << 16) | ((u32)
 static void put_le32(u8 *p, u32 v) { p[0] = v; p[1] = v >> 8; p[2] = v >> 16; p[3] = v >> 24; }
 static bool bz_exec(void) { return di_imm((bz_param << 8) | 0xAB, 0, 4); }
 
-/* Peticion en el buzon: bytes 0-1 ?, 2 = id del paquete de red, 3 = banderas (0x80 = respuesta), 4.. = datos.
- * Datos de netboot (netdimm.py): 0x10 peek = <addr LE32><tipo LE32>, respuesta <exito LE32><valor LE32>;
- * 0x11 poke = <addr><tipo><valor>. Tipo 1/2/3 = 1/2/4 bytes. HIPOTESIS: que los datos lleguen en +4 tal cual. */
+/* Peticion en el buzon (32 bytes): 0-1 se devuelven tal cual, 2 = numero de orden, 3 = grupo (0x80 = respuesta),
+ * 4.. = datos, todo LE. Formato sacado de los manejadores de Sega del grupo 0 en Mario Kart Arcade GP (tabla de
+ * 12 en 0x80363898) y comprobado en la placa (2026-12-20: la Pi leia 0xC0DE40 con la orden 5):
+ *   4 = fijar base (datos+0)              respuesta: +4 estado
+ *   5 = leer 32 bits en base + datos+0    respuesta: +4 estado, +8 valor
+ *   6 = escribir datos+4 en base + datos+0  respuesta: +4 estado
+ *   2, 3 = sin respuesta (Sega solo guarda la orden); el resto, la cabecera sola.
+ * La Pi (netdimm.py) siempre usa 32 bits y no mira el estado; peek_memory/poke_memory miran los 24 bits bajos. */
+static u32 bz_vbase;
 static void mbox_handle(void)
 {
     u8 id = bz_buf[2], fl = bz_buf[3];
     memset(bz_rsp, 0, 32);
     bz_rsp[0] = bz_buf[0]; bz_rsp[1] = bz_buf[1]; bz_rsp[2] = id; bz_rsp[3] = fl | 0x80;
-    int reboot = 0;
-    if (id == 0x10 || id == 0x11) {
-        u32 addr = le32(bz_buf + 4), type = le32(bz_buf + 8);
-        int size = type == 1 ? 1 : type == 2 ? 2 : 4;
+    int reboot = 0, answer = 1;
+    u32 off = le32(bz_buf + 4);
+    if (fl & 0x7F) {
+        memcpy(bz_last, bz_buf, 16);
+        bz_other++;
+    } else if (id == 4) {
+        bz_vbase = off;
+        put_le32(bz_rsp + 4, 1);
+    } else if (id == 5 || id == 6) {
+        u32 addr = bz_vbase + off;
         memcpy(bz_lastpp, bz_buf, 16);
         u32 l = irq_disable();
-        if (id == 0x10) {
-            u32 v = peek_hook ? peek_hook(addr, size) : 0xFFFFFFFF;
-            put_le32(bz_rsp + 4, 1);
-            put_le32(bz_rsp + 8, v);
+        if (id == 5) {
+            put_le32(bz_rsp + 8, (addr & 3) ? 0 : (peek_hook ? peek_hook(addr, 4) : 0xFFFFFFFF));
             bz_peeks++;
         } else {
-            if (poke_hook) poke_hook(addr, size, le32(bz_buf + 12));
+            if (!(addr & 3) && poke_hook) poke_hook(addr, 4, le32(bz_buf + 8));
             bz_pokes++;
         }
         irq_restore(l);
+        put_le32(bz_rsp + 4, 1);
     } else {
         memcpy(bz_last, bz_buf, 16);
         bz_other++;
-        /* paquete 7 (modo host): la Pi va a enviar un juego. Como Mario Kart y el MAME: contestar y reiniciar */
-        if (id == 7 && !(fl & 0x7F)) reboot = 1;
+        if (id == 2 || id == 3) answer = 0;
+        /* orden 7: la Pi va a enviar un juego. Como el MAME (probado): contestar y reiniciar */
+        if (id == 7) reboot = 1;
     }
-    for (int t = 0; t < 10; t++) {        /* esperar a que la casilla de respuestas este libre */
+    if (answer) {
+        for (int t = 0; t < 10; t++) {    /* esperar a que la casilla de respuestas este libre */
+            bz_exec();
+            memset(bz_buf, 0, 32);
+            if (!di_read(bz_base + 0x20, 32, bz_buf) || !(bz_buf[2] | bz_buf[3])) break;
+        }
         bz_exec();
-        memset(bz_buf, 0, 32);
-        if (!di_read(bz_base + 0x20, 32, bz_buf) || !(bz_buf[2] | bz_buf[3])) break;
+        di_write(bz_base + 0x20, 32, bz_rsp);
+        bz_exec();
     }
-    bz_exec();
-    di_write(bz_base + 0x20, 32, bz_rsp);
-    bz_exec();
-    if (reboot) tf_reboot("paquete 7");
+    if (reboot) tf_reboot("orden 7");
 }
 
 static void mbox_poll(void)
@@ -495,7 +508,20 @@ static void mbox_poll(void)
     memset(bz_buf, 0, 32);
     if (!(ok = di_read(bz_base, 32, bz_buf))) goto fin;
     bz_polls++;
-    if ((bz_buf[2] | bz_buf[3]) && !(bz_buf[3] & 0x80)) { bz_reqs++; mbox_handle(); }
+    if ((bz_buf[2] | bz_buf[3]) && !(bz_buf[3] & 0x80)) {
+        /* La peticion se queda en la casilla: si es la misma que la ultima y la NetDIMM aun no ha recogido
+         * nuestra respuesta, no contestar otra vez. */
+        static u8 prev[32];
+        static u8 slot[32] __attribute__((aligned(32)));
+        if (!memcmp(prev, bz_buf, 32)) {
+            bz_exec();
+            memset(slot, 0, 32);
+            if (di_read(bz_base + 0x20, 32, slot) && (slot[2] | slot[3])) goto fin;
+        }
+        memcpy(prev, bz_buf, 32);
+        bz_reqs++;
+        mbox_handle();
+    }
 fin:
     di_tmo = old;
     if (!ok) bz_st = -1;
