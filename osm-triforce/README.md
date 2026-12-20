@@ -4,8 +4,9 @@ El menú en pantalla (OSM) de NAOMI, el de [`osm-fotos`](../osm-fotos/README.md)
 compilado para la Triforce (PowerPC). Lee la misma lista de juegos (`romsinfo.csv` de WiPi), las mismas fotos y los
 mismos ajustes. Estudio previo y plan: [docs/menu-triforce.md](../docs/menu-triforce.md).
 
-**Estado (2026-12-19): funciona en Dolphin** (lista de 200 juegos de ejemplo de WiPi, letras, fotos, cursor, sonido,
-arranque al azar), y la parte de la Raspberry probada en el PC con una NetDIMM simulada. **Sin probar en placa.**
+**Estado (2026-12-20): pruebas 1 y 2 superadas en la placa.** Desde la web (On Screen Menu) sale el menú con la
+lista y las fotos, se elige juego y la Pi manda el elegido, que arranca (probado con el MAME 2003). Quedan las pruebas
+3 (volver al menú al apagar y encender) y 4 (cambiar de juego desde la web en marcha).
 
 ## Cómo está hecho
 
@@ -22,7 +23,7 @@ ajustes). Lo que en NAOMI hace libnaomi, aquí lo hace una capa propia:
 | `tools/assets.py` | Pasa los PNG y sonidos de `netbootmenu` al formato de la Triforce (big-endian) |
 | `tools/empaquetar.py` | DOL → imagen de DIMM Type 1 (con las herramientas del MAME de Triforce, que no están en este repo) |
 | `tools/menu_data.py` | Añade a la imagen la lista de juegos, los ajustes y las fotos, en big-endian |
-| `pi/triforce_menu.py` | En la Pi: hace la lista, manda el menú, atiende sus mensajes y, al elegir, lanza el juego con `wipiloader.py` |
+| `pi/triforce_menu.py` | En la Pi: hace la lista, manda el menú, lee de la DIMM el juego elegido, lo lanza con `wipiloader.py` y avisa al menú para que se reinicie |
 | `pi/csv_triforce.py` | Deja `romsinfo.csv` listo: activa los 5 juegos de Triforce de WiPi y añade el MAME y el F-Zero GX con sus fotos (`pi/imagenes/`) |
 | `pi/patch_netdimm_menu.py` | Gancho en `netdimm_menu.py` de WiPi: si la DIMM es `Sega Triforce`, pasa a `triforce_menu.py` |
 
@@ -33,18 +34,30 @@ con eso: los datos van **al final de la imagen** y el DOL lleva una marca `OSMTR
 posición y el tamaño del bloque (big-endian). `menu_data.py` busca la marca y la rellena; el menú lee el bloque de la
 DIMM por DI (la posición en la DIMM es la del fichero). Formato del bloque: cabecera de `menu_data.py`.
 
-### Lo que falta comprobar en la placa
+### Lo aprendido en la placa (2026-12-20)
 
-- **Mensajes con la Pi.** En NAOMI van por `peek`/`poke` de la NetDIMM a unos registros falsos (`0xC0DE10`…). En la
-  Triforce la NetDIMM pasa los paquetes de red al buzón que ya usa el MAME (paquete `0x07` para reiniciar); la
-  hipótesis es que `0x10` (peek) y `0x11` (poke) llegan igual, con la dirección y el dato en `+4`. **Sin
-  comprobar.** La línea gris de abajo enseña lo que llega al buzón (`peek`, `poke`, `otros`, primeros bytes) para
-  verlo en la primera prueba.
-- **Reinicio** al pedir la Pi un juego nuevo (`SYS_HOTRESET`, como el MAME, probado en placa con él).
-- **Plan B** si la NetDIMM no deja hablar con el menú o la Triforce no atiende el reinicio (información de foros,
-  sin comprobar aquí): con algunos juegos (Mario Kart GP) la Triforce solo acepta una imagen nueva en el logo o en el
-  menú de test; se puede reiniciar la placa con un relé desde un GPIO de la Pi (`relaymode` de WiPi) y la NetDIMM
-  con pila conserva la imagen. Se citan firmware 4.01/4.02 y puentes JP1 1-2, JP2 1-2, JP3 2-3 en la NetDIMM.
+- **La imagen tiene que ser grande.** Con 2 MB el SegaBoot se queda en "Loading a game program 0%". Rellena con ceros
+  hasta 32 MB arranca (`MIN_IMAGE` en `pi/triforce_menu.py`). Las imágenes que ya arrancaban (MAME, Mario Kart) son de
+  cientos de MB.
+- **Buzón de la NetDIMM.** Los peek/poke de la Pi llegan al buzón (tamaño de la DIMM − 0x700000; con 512 MB,
+  0x1F900000) con las órdenes de Sega: 4 = fijar base, 5 = leer 32 bits, 6 = escribir 32 bits (formato sacado de los
+  manejadores del grupo 0 de Mario Kart Arcade GP). Tras atender una petición hay que poner a cero su casilla, como
+  Sega. **Pero la NetDIMM no recoge la respuesta** escrita en +0x20 (la Pi la lee intacta con `receive_chunk`), y cada
+  peek tarda 15-28 s y devuelve 0. Tampoco llega la orden 7 de reinicio al mandar otro juego (sí con el MAME). Falta
+  algún paso del protocolo de Sega que no se ha encontrado. NetDIMM con firmware 3.17.
+- **Por eso el menú no habla con la Pi por el buzón** (`src/libnaomi/message.c`, "Pi local"): se contesta a sí mismo lo
+  que contestaría la Pi y deja en la DIMM, 4 KB por debajo del buzón (0x1F8FF000), dos registros de 0x80 bytes en
+  big-endian: +0x00 ajustes y +0x80 juego elegido (`"TFM1"`, número del envío, contador, tipo, juego, 64 bytes de
+  ajustes; ver `tf_host_post` en `src/tf_main.c`). La Pi los lee con `receive_chunk`. El número del envío lo pone la
+  Pi en los bytes 60-63 de los ajustes (libres en `config_t`), para no hacer caso de restos de otra vez.
+- **Reinicio:** al acabar el envío del juego (WiPi escribe `COMPLETE` en `/var/log/progress_IP`) la Pi escribe
+  `"TFGO"` + el número del envío en +0x100 de esa zona con `send_chunk`; el menú la mira cuatro veces por segundo
+  mientras espera y se reinicia con `SYS_HOTRESET`. El SegaBoot carga el juego nuevo.
+- **Tras un cuelgue**, apagar y encender solo la Triforce deja pantalla negra después de "Initializing media board";
+  reiniciando a la vez la Pi y la Triforce sale el error 31 (NetDIMM sin juego) y todo vuelve a ir. Sin investigar.
+- El error 31 ("This game is not acceptable by main board") al encender sin juego por defecto es normal.
+- Plan B si hiciera falta (información de foros, sin comprobar aquí): reiniciar la placa con un relé desde un GPIO de
+  la Pi (`relaymode` de WiPi); se citan firmware 4.01/4.02 y puentes JP1 1-2, JP2 1-2, JP3 2-3 en la NetDIMM.
 
 ## En la Raspberry
 
@@ -81,12 +94,11 @@ para las DIMM de Triforce.
 
 ## Pruebas en la placa (en este orden)
 
-1. **Al encender sale el menú y deja elegir juego.** DIMM marcada `Sega Triforce`, `install.sh triforce` y el arranque
-   en modo menú como en NAOMI. Si no sale: mirar si `menulauncher.py` lanza `netdimm_menu.py` para esa DIMM y el
-   registro `/var/log/triforce_menu.log`.
-2. **Al elegir, arranca el juego.** Mirar la línea gris al elegir: si `peek`/`poke` suben, la Pi y el menú se
-   hablan; si se quedan a 0, el buzón no recibe los mensajes (hipótesis de `+4` equivocada o la NetDIMM no los pasa).
-   Si llega el aviso pero el juego no carga, revisar el reinicio y `/var/log/wipiloader.log`.
+1. **Sale el menú y deja elegir juego.** Superada (2026-12-20), lanzándolo desde la web: On Screen Menu → la DIMM de
+   la Triforce. La línea gris de abajo enseña el buzón y `avisos` (veces que el menú ha escrito en la DIMM). Registro
+   de la Pi: `/var/log/triforce_menu.log`.
+2. **Al elegir, arranca el juego.** Superada con el MAME 2003 (2026-12-20). El envío del MAME tarda alrededor de un
+   minuto; mientras, el menú dice "Loading game...".
    Para Mario Kart Arcade GP 1 y 2: como en la Type 3, hay que desactivar en su menú de test la cámara, el force
    feedback y el lector de tarjetas, o no arrancan (aviso de quienes los pasaron a Type 1, arcade-projects,
    24-dic-2020). Camino en el test: Game Options > Enter Game Test > Camera OFF; opcional, Game Mode "Non Card

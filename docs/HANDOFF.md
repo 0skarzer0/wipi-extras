@@ -61,13 +61,14 @@ Para retomar el trabajo en otra sesión (Claude u otra persona).
 - Que dc2naomi tome los scripts de la VMU de aquí, para no tener dos copias.
 - Tarjetas de Initial D.
 - Menú en pantalla para Triforce con el mismo CSV: estudio previo en [menu-triforce.md](menu-triforce.md)
-  (2026-12-19). Menú portado en [`osm-triforce/`](../osm-triforce/README.md): funciona en Dolphin, sin probar en
-  placa. Parche de la Pi hecho (`install.sh triforce`, necesita `build/menu-base.bin` hecho en el PC). Siguiente, en la
-  placa: ver con la línea de diagnóstico si llegan al buzón los peek/poke de la Pi, y si `menulauncher.py` lanza el
-  menú para DIMM de Triforce. `install.sh triforce` también prepara `romsinfo.csv`
-  (los 5 de WiPi, MAME y F-Zero GX: `pi/csv_triforce.py`). Notas de los juegos (cabeceras, Mario Kart, Monster Ride, fuentes poco fiables) al final de
-  [menu-triforce.md](menu-triforce.md). Orden de pruebas acordado con el usuario: README de osm-triforce, "Pruebas en la
-  placa".
+  (2026-12-19). Menú portado en [`osm-triforce/`](../osm-triforce/README.md). **2026-12-20, en la placa (Pi .250):
+  pruebas 1 y 2 superadas** (sale el menú desde la web, se elige y arranca el MAME). Cambios necesarios: imagen
+  rellena hasta 32 MB, y el menú no habla por el buzón (la NetDIMM no recoge sus respuestas ni le pasa la orden 7):
+  deja la elección en la DIMM y la Pi, al terminar de mandar el juego, escribe "TFGO" para que se reinicie. Detalle en
+  el README de osm-triforce, "Lo aprendido en la placa". Instalar: `install.sh triforce` (necesita
+  `build/menu-base.bin` hecho en el PC con `tools/empaquetar.py`; no se sube). Siguiente: prueba 3 (volver al menú
+  al apagar y encender) y 4 (cambiar de juego desde la web en marcha). Notas de los juegos al final de
+  [menu-triforce.md](menu-triforce.md).
 
 ## 2026-11-19: previews para todos
 Ver `osm-fotos/imagenes/README.md` (sección "Previews de TODOS los juegos"). Estado: .250 170/170 y .251 54/54 con foto, salvo
