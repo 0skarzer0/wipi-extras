@@ -39,6 +39,9 @@ IMAGES_DIR = "/var/www/html/images"
 THUMBS_CACHE = "/boot/config/osmthumbs-tf"
 WIPILOADER = "/sbin/piforce/wipiloader.py"
 SYSTEM = "Sega Triforce"
+# El SegaBoot de la placa se queda en "Loading a game program 0%" con la imagen de 2 MB; rellena con ceros
+# hasta 32 MB arranca (probado 2026-12-20). Los datos del menu van por posicion, el relleno al final no les afecta.
+MIN_IMAGE = 32 << 20
 
 MESSAGE_SELECTION = 0x1000
 MESSAGE_LOAD_SETTINGS = 0x1001
@@ -262,6 +265,7 @@ def main():
         games = game_list(os.path.abspath(args.romdir))
         print(f"{len(games)} juegos de Triforce")
         image = build_menu(games, s, args, force_players)
+        image = image.ljust(MIN_IMAGE, b"\0")
         game = None
         try:
             print("Mandando el menu a la NetDIMM...")
