@@ -462,8 +462,34 @@ def main():
         s["use_filenames"] = True
     force_players = args.force_players if 1 <= args.force_players <= 4 else 0
 
-    # Recien encendida la Triforce (la Pi arranca con ella, o vuelve tras apagar el mueble)
-    settle = uptime() < 600
+    # Solo un proceso por DIMM: menulauncher.py cierra los de netdimm_menu, no este (2026-12-21: al lanzar el menu
+    # desde la web quedaban dos vigilando la DIMM).
+    mine = set()   # este proceso y los que lo lanzaron (sudo, sh), que tambien llevan el nombre en la orden
+    pid = os.getpid()
+    while pid > 1 and pid not in mine:
+        mine.add(pid)
+        try:
+            with open(f"/proc/{pid}/stat") as f:
+                pid = int(f.read().rsplit(")", 1)[1].split()[1])
+        except (OSError, ValueError, IndexError):
+            break
+    try:
+        for pid in subprocess.run(["pgrep", "-f", "python3 [^ ]*triforce_menu.py " + args.ip], capture_output=True,
+                                  text=True).stdout.split():
+            if int(pid) not in mine:
+                os.kill(int(pid), 9)
+                print(f"Cierro el proceso anterior del menu ({pid})")
+    except (OSError, ValueError):
+        pass
+
+    # Recien encendida la Triforce (la Pi arranca con ella, o vuelve tras apagar el mueble). Una sola vez por arranque
+    # de la Pi: si luego se lanza el menu desde la web en esos 10 minutos, se manda ya (2026-12-21).
+    flag = f"/run/tfmenu_settled_{args.ip}"
+    settle = uptime() < 600 and not os.path.exists(flag)
+    try:
+        open(flag, "w").close()
+    except OSError:
+        pass
     resends = 0
     replace_nonce = None
     while True:
