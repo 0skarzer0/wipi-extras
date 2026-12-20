@@ -57,12 +57,16 @@ MAILBOX_FROM_TOP = 0x700000
 HOST_AREA_BELOW_MAILBOX = 0x1000
 BOOT_WAIT = 25          # segundos tras el reinicio antes de leer la DIMM (SegaBoot cargando el menu)
 POLL = 0.5
-# Al encender, la NetDIMM contesta antes de que la Triforce acabe de arrancar ("Initializing media board"); si se le
-# manda el menu entonces, se queda en negro (2026-12-20). Tras encender se espera SETTLE_WAIT, y si el menu no deja su
-# aviso de vida (registro tipo 3) en ALIVE_TIMEOUT s desde el reinicio, se vuelve a mandar (hasta MAX_RESENDS veces).
-SETTLE_WAIT = 120     # a mano funcionaba esperando al error 31 tras "Initializing media board"; 30 s no bastan
+# Al encender (2026-12-21, en la placa): la NetDIMM conserva la imagen y la Triforce arranca sola lo que tenga, tras
+# "Initializing media board" (el error 31 solo sale con la DIMM vacia). Si ya es el menu, no se manda nada: se lee
+# de la DIMM su numero de envio y su lista de juegos y se espera su eleccion (ADOPT_WAIT s tras encender, para no
+# estorbar el arranque). Si es otra cosa, se manda el menu a los SETTLE_WAIT s. Mandar mientras la Triforce arranca
+# la deja en negro, y un menu ya en marcha (o caido) no se reinicia con la orden de la NetDIMM: por eso no se
+# reenvia nunca por falta de senales de vida (MAX_RESENDS = 0); el aviso (tipo 3) solo se apunta en el registro.
+ADOPT_WAIT = 30
+SETTLE_WAIT = 120
 ALIVE_TIMEOUT = 60
-MAX_RESENDS = 3
+MAX_RESENDS = 0
 RETRY = "reintentar"
 
 DEFAULTS = dict(last_game_file=None, enable_analog=False, use_filenames=False, disable_sound=False,
@@ -261,6 +265,38 @@ def save_config_record(ip, s, cfg):
     print("Ajustes guardados")
 
 
+def menu_in_dimm(ip, base_len):
+    """Si la DIMM tiene un menu de Triforce (de cualquier compilacion): (numero de envio, [(nombre, serie)], cabecera).
+    Si no, None."""
+    try:
+        netdimm = NetDimm(ip)
+        data = netdimm.receive_chunk(0, base_len + 0x10000)
+        pos = data.find(menu_data.MAGIC)
+        if pos < 0:
+            return None
+        cfg_off, cfg_len = struct.unpack(">II", data[pos + 8:pos + 16])
+        if not (pos < cfg_off < MIN_IMAGE and 64 <= cfg_len):
+            return None
+        cfg = netdimm.receive_chunk(cfg_off, 64)
+        size, count = struct.unpack(">II", cfg[0:8])
+        nonce = struct.unpack(">I", cfg[60:64])[0]
+        if size != 64 or count > 1000 or 64 + 136 * count > cfg_len:
+            return None
+        gl = netdimm.receive_chunk(cfg_off + 64, 136 * count) if count else b""
+        names = [(gl[i:i + 128].split(b"\0")[0].decode("utf-8", "replace"), gl[i + 128:i + 132])
+                 for i in range(0, 136 * count, 136)]
+        return nonce, names, data[:32]
+    except (NetDimmException, struct.error, OSError) as e:
+        print(f"No he podido leer la DIMM: {e}")
+        return None
+
+
+def clear_records(ip):
+    """Borra eleccion, TFGO y % (+0x80..+0x120) de una vez anterior con el mismo numero (menu que ya estaba)."""
+    netdimm = NetDimm(ip)
+    netdimm.send_chunk(host_area(netdimm) + 0x80, bytes(0xA0))
+
+
 def wait_selection(ip, games, s, nonce, head, watch=False):
     """Espera a que el menu deje la eleccion en la DIMM; devuelve el juego, o None si la DIMM ya tiene otra cosa
     (p. ej. se ha mandado un juego desde la web). Con watch, devuelve RETRY si el menu no da senales de vida."""
@@ -271,6 +307,7 @@ def wait_selection(ip, games, s, nonce, head, watch=False):
     area = host_area(netdimm)
     print(f"Esperando la eleccion en la DIMM (0x{area:08X})")
     last_cfg = None
+    last_bad = None
     n = 0
     while True:
         try:
@@ -288,12 +325,14 @@ def wait_selection(ip, games, s, nonce, head, watch=False):
             sel = parse_record(data[0x80:0x100], nonce)
             if sel and sel[1] == 1:
                 index = sel[2]
-                if index < len(games):
+                if index < len(games) and games[index] is not None:
                     print(f"Elegido {games[index][1]}")
                     s["last_game_file"] = games[index][0]
                     settings_save(ip, s)
                     return games[index]
-                print(f"Indice {index} fuera de la lista ({len(games)})")
+                if sel[0] != last_bad:
+                    last_bad = sel[0]
+                    print(f"Indice {index} fuera de la lista o juego que ya no esta ({len(games)})")
             n += 1
             if n % 20 == 0 and netdimm.receive_chunk(0, len(head)) != head:
                 print("La DIMM ya no tiene el menu: fin")
@@ -358,15 +397,41 @@ def main():
         s["use_filenames"] = True
     force_players = args.force_players if 1 <= args.force_players <= 4 else 0
 
-    # Recien encendida la Triforce (la Pi arranca con ella, o vuelve tras apagar el mueble): dejarla terminar
+    # Recien encendida la Triforce (la Pi arranca con ella, o vuelve tras apagar el mueble)
     settle = uptime() < 600
     resends = 0
     while True:
-        if settle:
-            print(f"Triforce recien encendida: espero {SETTLE_WAIT} s antes de mandar el menu")
-            time.sleep(SETTLE_WAIT)
-            settle = False
         games = game_list(os.path.abspath(args.romdir))
+        if settle:
+            settle = False
+            print(f"Triforce recien encendida: espero {ADOPT_WAIT} s y miro que tiene la DIMM")
+            time.sleep(ADOPT_WAIT)
+            with open(args.exe, "rb") as f:
+                base_len = len(f.read())
+            stale = menu_in_dimm(args.ip, base_len)
+            if stale:
+                nonce, names, head = stale
+                print(f"La DIMM ya tiene el menu ({len(names)} juegos, numero {nonce:08x}): no lo mando")
+                byname = {(g[1].encode("utf-8")[:127].decode("utf-8", "replace"), g[2]): g for g in games}
+                mapped = [byname.get(n) for n in names]
+                game = None
+                try:
+                    clear_records(args.ip)
+                    game = wait_selection(args.ip, mapped, s, nonce, head)
+                except NetDimmException as e:
+                    print(f"Fallo con la NetDIMM: {e}")
+                if game is not None:
+                    launch_game(args.ip, game, nonce)
+                    if not args.persistent:
+                        return 0
+                    print("Esperando a que se apague el mueble para volver a mandar el menu...")
+                    wait_power_cycle(args.ip)
+                    settle = True
+                elif not args.persistent:
+                    return 0
+                continue
+            print(f"La DIMM no tiene el menu: lo mando a los {SETTLE_WAIT} s de encender")
+            time.sleep(max(0, SETTLE_WAIT - ADOPT_WAIT))
         print(f"{len(games)} juegos de Triforce")
         nonce = random.randint(1, 0xFFFFFFFF)
         image = build_menu(games, s, args, force_players, nonce)

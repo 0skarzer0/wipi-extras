@@ -63,18 +63,25 @@ DIMM por DI (la posición en la DIMM es la del fichero). Formato del bloque: cab
   `/run/tfmenu_progress_IP`; si no, `netdimm.py` hace lo de siempre. El menú lo pasa a su pantalla "Loading game..."
   (`LOAD_PROGRESS` y `scratch1`, en `src/libnaomi/message.c`). Probada en la placa el 2026-12-20
   (Mario Kart en marcha → On Screen Menu → MAME).
-- **Menú como juego por defecto, pantalla negra al encender** (2026-12-20, prueba 3): la Pi y la Triforce se encienden
-  juntas y la NetDIMM contesta (puerto 10703) mientras la Triforce aún está en "Initializing media board". La Pi mandó
-  el menú en cuanto pudo (32 MB en 9 s) y lo reinició; la Triforce se quedó en negro, sin que la Pi notara nada (el
-  envío terminó bien). La NetDIMM no da ninguna señal de "Triforce lista" (`info()` igual). Arreglo
-  (`pi/triforce_menu.py`): recién encendida (Pi con menos de 10 min encendida, o tras apagar el mueble) espera
-  `SETTLE_WAIT` antes de mandar; y vigila: si en `ALIVE_TIMEOUT` = 60 s desde el reinicio no ve el aviso de
-  vida del menú (registro tipo 3 con el número del envío), lo vuelve a mandar (hasta 3 veces; después espera como
-  antes). Probado con una NetDIMM falsa. **En la placa, con 30 s: pantalla negra**, y los tres reenvíos tampoco la
-  sacan (el primer envío, durante "Initializing media board", la deja colgada y luego ni reenviar ni reiniciar la
-  NetDIMM la recupera). A mano funcionaba esperando a que saliera el error 31 y lanzando el menú desde la web, así que
-  `SETTLE_WAIT` pasa a 120 s; **pendiente de probar**. Requiere el `menu-base.bin` nuevo (con el aviso):
-  con uno viejo la Pi lo mandaría 3 veces de más.
+- **Al encender, la NetDIMM conserva la imagen y la Triforce arranca sola lo que tenga** (2026-12-21, prueba 3): tras
+  "Initializing media board" arranca el juego o el menú que hubiera en la DIMM; el error 31 solo sale con la DIMM
+  vacía. Lo que salió mal, por orden:
+  1. La Pi mandaba el menú en cuanto la NetDIMM contestaba (puerto 10703), con la Triforce aún arrancando el que ya
+     tenía: pantalla negra.
+  2. Esperando 30 s y vigilando el aviso de vida, el menú (con el aviso, registro tipo 3) volvía a mandarse si no lo
+     veía; pero **un menú ya en marcha, o caído, no se reinicia con la orden de la NetDIMM** (la orden 7 no le llega:
+     por eso existe TFGO), así que los reenvíos no servían, y si se apagaba a mitad de uno la DIMM quedaba con un menú
+     a medias.
+  3. Con 120 s, al encender arrancó ese menú a medias y se cayó en FreeType ("Exception (ISI)", PC 0x00009030,
+     `FT_Load_Glyph` desde `font_get_text_metrics`): la fuente estaba cortada.
+
+  Arreglo (`pi/triforce_menu.py`): recién encendida (la Pi con menos de 10 min encendida, o tras apagar el mueble),
+  a los 30 s (`ADOPT_WAIT`) la Pi lee el principio de la DIMM. Si es el menú (marca `OSMTRIF1`), **no manda nada**:
+  saca de la DIMM su número de envío y su lista de juegos, borra la elección y TFGO viejos de la zona de avisos y
+  espera la elección de ese menú (traduciendo el índice a los juegos actuales por nombre y serie). Si la DIMM tiene
+  otra cosa, manda el menú a los 120 s (`SETTLE_WAIT`); un juego que sepa reiniciarse por el buzón (Mario Kart, MAME)
+  pasa al menú. Nunca se reenvía por falta del aviso de vida (`MAX_RESENDS = 0`); el aviso solo queda en el
+  registro ("El menu esta en marcha"). Probado con una NetDIMM falsa; **en la placa, pendiente**.
 - **Tras un cuelgue**, apagar y encender solo la Triforce deja pantalla negra después de "Initializing media board";
   reiniciando a la vez la Pi y la Triforce sale el error 31 (NetDIMM sin juego) y todo vuelve a ir. Sin investigar.
 - El error 31 ("This game is not acceptable by main board") al encender sin juego por defecto es normal.
