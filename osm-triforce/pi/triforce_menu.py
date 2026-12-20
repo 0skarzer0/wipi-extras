@@ -60,7 +60,7 @@ POLL = 0.5
 # Al encender, la NetDIMM contesta antes de que la Triforce acabe de arrancar ("Initializing media board"); si se le
 # manda el menu entonces, se queda en negro (2026-12-20). Tras encender se espera SETTLE_WAIT, y si el menu no deja su
 # aviso de vida (registro tipo 3) en ALIVE_TIMEOUT s desde el reinicio, se vuelve a mandar (hasta MAX_RESENDS veces).
-SETTLE_WAIT = 30
+SETTLE_WAIT = 120     # a mano funcionaba esperando al error 31 tras "Initializing media board"; 30 s no bastan
 ALIVE_TIMEOUT = 60
 MAX_RESENDS = 3
 RETRY = "reintentar"

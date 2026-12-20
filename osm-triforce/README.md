@@ -68,9 +68,12 @@ DIMM por DI (la posición en la DIMM es la del fichero). Formato del bloque: cab
   el menú en cuanto pudo (32 MB en 9 s) y lo reinició; la Triforce se quedó en negro, sin que la Pi notara nada (el
   envío terminó bien). La NetDIMM no da ninguna señal de "Triforce lista" (`info()` igual). Arreglo
   (`pi/triforce_menu.py`): recién encendida (Pi con menos de 10 min encendida, o tras apagar el mueble) espera
-  `SETTLE_WAIT` = 30 s antes de mandar; y vigila: si en `ALIVE_TIMEOUT` = 60 s desde el reinicio no ve el aviso de
+  `SETTLE_WAIT` antes de mandar; y vigila: si en `ALIVE_TIMEOUT` = 60 s desde el reinicio no ve el aviso de
   vida del menú (registro tipo 3 con el número del envío), lo vuelve a mandar (hasta 3 veces; después espera como
-  antes). Probado con una NetDIMM falsa; **en la placa, pendiente**. Requiere el `menu-base.bin` nuevo (con el aviso):
+  antes). Probado con una NetDIMM falsa. **En la placa, con 30 s: pantalla negra**, y los tres reenvíos tampoco la
+  sacan (el primer envío, durante "Initializing media board", la deja colgada y luego ni reenviar ni reiniciar la
+  NetDIMM la recupera). A mano funcionaba esperando a que saliera el error 31 y lanzando el menú desde la web, así que
+  `SETTLE_WAIT` pasa a 120 s; **pendiente de probar**. Requiere el `menu-base.bin` nuevo (con el aviso):
   con uno viejo la Pi lo mandaría 3 veces de más.
 - **Tras un cuelgue**, apagar y encender solo la Triforce deja pantalla negra después de "Initializing media board";
   reiniciando a la vez la Pi y la Triforce sale el error 31 (NetDIMM sin juego) y todo vuelve a ir. Sin investigar.
