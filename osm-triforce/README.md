@@ -58,8 +58,8 @@ DIMM por DI (la posición en la DIMM es la del fichero). Formato del bloque: cab
   `pi/patch_netdimm_progress.py` (lo hace `install.sh triforce`), escribe por la misma conexión del envío `"TFPR"` +
   número del envío + % en +0x110 de esa zona, uno por cada 1 %. Solo lo hace si `triforce_menu.py` ha dejado
   `/run/tfmenu_progress_IP`; si no, `netdimm.py` hace lo de siempre. El menú lo pasa a su pantalla "Loading game..."
-  (`LOAD_PROGRESS` y `scratch1`, en `src/libnaomi/message.c`). Probado en Dolphin y con un envío simulado; **sin
-  probar en placa**.
+  (`LOAD_PROGRESS` y `scratch1`, en `src/libnaomi/message.c`). Probada en la placa el 2026-12-20
+  (Mario Kart en marcha → On Screen Menu → MAME).
 - **Tras un cuelgue**, apagar y encender solo la Triforce deja pantalla negra después de "Initializing media board";
   reiniciando a la vez la Pi y la Triforce sale el error 31 (NetDIMM sin juego) y todo vuelve a ir. Sin investigar.
 - El error 31 ("This game is not acceptable by main board") al encender sin juego por defecto es normal.
