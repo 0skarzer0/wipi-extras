@@ -96,6 +96,22 @@ DIMM por DI (la posición en la DIMM es la del fichero). Formato del bloque: cab
   (esperado: la Pi manda el nuevo, pero el colgado no se reinicia); al apagar y encender otra vez: "Testing game",
   error 31 (la Pi lee CHECKING y luego INVALID a los 2 s de contestar la NetDIMM), "Loading" (la Pi manda el menú a
   los 5 s), "Testing" (ahora el CRC pasa) y el menú, que deja su aviso de vida. **Prueba 3 superada.**
+  5. **Pero con el menú con CRC no se puede lanzar un juego desde él** (2026-12-21, F-Zero): el envío de WiPi se queda
+     parado tras 160 KB y la NetDIMM deja de contestar hasta apagar. Con un juego con CRC en marcha la NetDIMM parece
+     esperar a que el juego le dé paso (la misma orden del buzón que al menú no le llega).
+
+  **Arreglo definitivo: el menú se comprueba a sí mismo.** Vuelve a ir sin CRC de la NetDIMM. `menu_data.build`
+  rellena la imagen hasta múltiplo de 32 y escribe detrás de la marca `OSMTRIF1` (palabras 4 a 6) el tamaño, el
+  CRC32 de la imagen (con esas dos palabras a cero) y la posición de la marca. Al arrancar, el menú lee su imagen de
+  la DIMM y la suma; si no cuadra no dibuja nada (pantalla de texto "Imagen del menu danada") y espera un TFGO. Cada
+  segundo escribe un latido en +0x180 de la zona de avisos (`TFHB` + número + contador + estado: 0 bien,
+  1 estropeada, 2 sin suma). Al encender, la Pi: error 31 → manda el menú a los 5 s; si en la DIMM está el menú,
+  espera a que el contador del latido cambie (lo que quedó del arranque anterior no cambia) y, si está bien, lo
+  adopta; si está estropeado o no da señales en 60 s, manda otro y escribe TFGO con el número del viejo; si no es el
+  menú, lo manda a los 120 s. Probado en Dolphin (imagen buena → menú; un bit cambiado → pantalla de "dañada") y
+  con la NetDIMM falsa; **en la placa, pendiente**. Si el menú estropeado se cuelga antes de comprobarse (el fallo
+  cae en su propio código), no hay remedio por red: apagar y encender.
+
   Ojo: WiPi manda los juegos sin CRC (`wipiloader.py`, `netdimm_send --disable-crc`); si se apaga con un juego en la
   DIMM, al encender puede arrancarlo estropeado en vez de dar error 31 (sin probar). La Pi manda el menú a los 120 s,
   y solo pasa al menú si el juego sabe reiniciarse por el buzón y no se ha colgado.
@@ -161,8 +177,9 @@ para las DIMM de Triforce.
    24-dic-2020). Camino en el test: Game Options > Enter Game Test > Camera OFF; opcional, Game Mode "Non Card
    Game". La cuenta atrás de 60 s del juego en red se salta pulsando cualquier botón. Con el parche de
    [mkgp-triforce](https://github.com/0skarzer0/mkgp-triforce) (Mario Kart GP 1) nada de esto hace falta.
-3. **Al apagar y encender vuelve el menú** (`netdimm_menu.py --persistent`, como en NAOMI). **Superada el
-   2026-12-21** (ver "Lo aprendido en la placa": el menú va con CRC). Hace falta poner el menú
+3. **Al apagar y encender vuelve el menú** (`netdimm_menu.py --persistent`, como en NAOMI). Superada el 2026-12-21
+   con el menú con CRC, pero eso impedía lanzar juegos desde él; rehecha con la suma propia del menú, **pendiente en
+   la placa** (ver "Lo aprendido en la placa"). Hace falta poner el menú
    como juego por defecto de la DIMM: la web de WiPi (`dimms.php`) solo ofrecía "On-Screen Menu" a las DIMM "Sega
    Naomi"; `install.sh triforce` la parchea (`pi/patch_dimms_php.py`) para que salga también en "Sega Triforce". El
    resto ya valía: `singleboot.py` lanza `menulauncher.py` al arrancar la Pi, y para que el menú vuelva al encender

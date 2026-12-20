@@ -77,6 +77,7 @@ POLL = 0.5
 ADOPT_WAIT = 30
 SETTLE_WAIT = 120
 CRC_WAIT = 180
+HELLO_WAIT = 60
 ERR31_MARGIN = 5
 ALIVE_TIMEOUT = 60
 MAX_RESENDS = 0
@@ -237,11 +238,16 @@ def _send_and_wait(cmd, ip, nonce, progress, start):
         print("El envio no ha terminado en 20 minutos")
         return
     time.sleep(1.0)
+    send_go(ip, nonce)
+
+
+def send_go(ip, nonce):
+    """TFGO + numero en la zona de avisos: el menu con ese numero, si esta esperando, se reinicia."""
     try:
         netdimm = NetDimm(ip)
         area = host_area(netdimm)
         netdimm.send_chunk(area + HOST_GO_OFFSET, HOST_GO_MAGIC + struct.pack(">I", nonce) + b"\0" * 24)
-        print("Juego mandado: aviso al menu para que se reinicie")
+        print("Aviso al menu para que se reinicie (TFGO)")
     except NetDimmException as e:
         print(f"No se pudo avisar al menu: {e}")
 
@@ -320,6 +326,34 @@ def crc_status_after_boot(ip):
             print(f"No he podido leer el estado de la DIMM: {e}")
         time.sleep(2.0)
     return last
+
+
+def read_heartbeat(ip):
+    """Latido del menu (+0x180): (numero, contador, estado) o None."""
+    try:
+        netdimm = NetDimm(ip)
+        rec = netdimm.receive_chunk(host_area(netdimm) + 0x180, 0x20)
+    except NetDimmException:
+        return None
+    if rec[0:4] != b"TFHB":
+        return None
+    return struct.unpack(">III", rec[4:16])
+
+
+def wait_heartbeat(ip, nonce):
+    """Espera a que el menu con este numero de senales de vida (el contador del latido cambia; lo que quedo del
+    arranque anterior no cambia). Devuelve su estado (0 imagen bien, 1 estropeada, 2 sin suma) o None si no llega
+    en HELLO_WAIT s."""
+    t0 = time.time()
+    first = read_heartbeat(ip)
+    while time.time() - t0 < HELLO_WAIT:
+        time.sleep(1.0)
+        hb = read_heartbeat(ip)
+        if hb and hb[0] == nonce and (first is None or hb[1] != first[1]):
+            state = min(hb[2], 2)
+            print(f"Latido del menu: {('imagen bien', 'imagen estropeada', 'sin suma')[state]}")
+            return state
+    return None
 
 
 def clear_records(ip):
@@ -431,44 +465,49 @@ def main():
     # Recien encendida la Triforce (la Pi arranca con ella, o vuelve tras apagar el mueble)
     settle = uptime() < 600
     resends = 0
+    replace_nonce = None
     while True:
         games = game_list(os.path.abspath(args.romdir))
         if settle:
             settle = False
             status = crc_status_after_boot(args.ip)
+            stale = None
             if status in (CRCStatusEnum.STATUS_INVALID, CRCStatusEnum.STATUS_BAD_MEMORY):
                 print(f"La imagen de la DIMM no pasa el CRC (error 31): mando el menu a los {ERR31_MARGIN} s")
                 time.sleep(ERR31_MARGIN)
-                stale = None
-            elif status == CRCStatusEnum.STATUS_VALID:
+            else:
                 with open(args.exe, "rb") as f:
                     base_len = len(f.read())
                 time.sleep(ADOPT_WAIT)
                 stale = menu_in_dimm(args.ip, base_len)
-            else:
-                stale = None
             if stale:
                 nonce, names, head = stale
-                print(f"La DIMM ya tiene el menu ({len(names)} juegos, numero {nonce:08x}): no lo mando")
-                byname = {(g[1].encode("utf-8")[:127].decode("utf-8", "replace"), g[2]): g for g in games}
-                mapped = [byname.get(n) for n in names]
-                game = None
-                try:
-                    clear_records(args.ip)
-                    game = wait_selection(args.ip, mapped, s, nonce, head)
-                except NetDimmException as e:
-                    print(f"Fallo con la NetDIMM: {e}")
-                if game is not None:
-                    launch_game(args.ip, game, nonce)
-                    if not args.persistent:
+                state = wait_heartbeat(args.ip, nonce)
+                if state in (0, 2):
+                    print(f"La DIMM ya tiene el menu ({len(names)} juegos, numero {nonce:08x}) y "
+                          f"{'esta bien' if state == 0 else 'no lleva suma (de antes)'}: no lo mando")
+                    byname = {(g[1].encode("utf-8")[:127].decode("utf-8", "replace"), g[2]): g for g in games}
+                    mapped = [byname.get(n) for n in names]
+                    game = None
+                    try:
+                        clear_records(args.ip)
+                        game = wait_selection(args.ip, mapped, s, nonce, head)
+                    except NetDimmException as e:
+                        print(f"Fallo con la NetDIMM: {e}")
+                    if game is not None:
+                        launch_game(args.ip, game, nonce)
+                        if not args.persistent:
+                            return 0
+                        print("Esperando a que se apague el mueble para volver a mandar el menu...")
+                        wait_power_cycle(args.ip)
+                        settle = True
+                    elif not args.persistent:
                         return 0
-                    print("Esperando a que se apague el mueble para volver a mandar el menu...")
-                    wait_power_cycle(args.ip)
-                    settle = True
-                elif not args.persistent:
-                    return 0
-                continue
-            if status not in (CRCStatusEnum.STATUS_INVALID, CRCStatusEnum.STATUS_BAD_MEMORY):
+                    continue
+                why = "esta estropeado" if state == 1 else f"no da senales de vida en {HELLO_WAIT} s"
+                print(f"El menu de la DIMM {why}: mando otro y le pido que se reinicie (TFGO)")
+                replace_nonce = nonce
+            elif status not in (CRCStatusEnum.STATUS_INVALID, CRCStatusEnum.STATUS_BAD_MEMORY):
                 print(f"La DIMM no tiene el menu ({status}): lo mando dentro de {SETTLE_WAIT} s")
                 time.sleep(SETTLE_WAIT)
         print(f"{len(games)} juegos de Triforce")
@@ -479,8 +518,16 @@ def main():
         try:
             print("Mandando el menu a la NetDIMM...")
             netdimm = NetDimm(args.ip, log=print if args.verbose else None)
-            netdimm.send(image)   # con CRC: al encender, una imagen estropeada da error 31 en vez de caerse
-            netdimm.reboot()
+            # Sin CRC de la NetDIMM: con CRC, mientras el menu corre la NetDIMM no acepta otro juego (2026-12-21);
+            # la imagen estropeada al apagar la detecta el propio menu con su suma (menu_data.build).
+            netdimm.send(image, disable_crc_check=True)
+            if replace_nonce is not None:
+                # el menu que habia no recibe la orden de reinicio de la NetDIMM, pero si TFGO con su numero
+                time.sleep(1.0)
+                send_go(args.ip, replace_nonce)
+                replace_nonce = None
+            else:
+                netdimm.reboot()
             game = wait_selection(args.ip, games, s, nonce, image[:32], watch=resends < MAX_RESENDS)
         except NetDimmException as e:
             print(f"Fallo con la NetDIMM: {e}")

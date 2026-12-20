@@ -21,6 +21,7 @@
 #include <malloc.h>
 #include <unistd.h>
 #include "tf.h"
+#include <zlib.h>
 
 void menu_main(void);  /* main() de osm-fotos/netbootmenu/main.c, compilado con -Dmain=menu_main */
 
@@ -186,6 +187,36 @@ static void load_config(void)
     memset(empty, 0, sizeof(empty));
     empty[0] = sizeof(empty);   /* game_list_offset */
     tf_config_ram = (uint8_t *)empty;
+}
+
+/* ---------------------------------------------------------------- integridad de la imagen
+ * La memoria de la NetDIMM conserva la imagen al apagar, pero con bits cambiados, y la Triforce la arranca sola al
+ * encender (el menu va sin CRC de la NetDIMM: con CRC, la NetDIMM no acepta otro juego mientras el menu corre;
+ * 2026-12-21). La Pi deja en tf_menu_slot[4..6] el tamano, el CRC32 de la imagen (con esos 8 bytes a cero) y la
+ * posicion de tf_menu_slot en la imagen; el menu lo comprueba al arrancar y lo dice en su aviso de vida.
+ *   tf_integrity: -1 sin mirar, 0 bien, 1 estropeada, 2 imagen sin suma */
+volatile int tf_integrity = -1;
+static char integ_msg[96];
+static void check_integrity(void)
+{
+    u32 len = tf_menu_slot[4], want = tf_menu_slot[5], pos = tf_menu_slot[6];
+    if (!dimm_ok || !len) { tf_integrity = 2; return; }
+    if (len > (64u << 20) || (len & 31) || pos + 24 > len) { tf_integrity = 1; return; }
+    static u8 buf[0x10000] __attribute__((aligned(32)));
+    uLong c = crc32(0L, Z_NULL, 0);
+    for (u32 off = 0; off < len; ) {
+        u32 n = len - off;
+        if (n > sizeof(buf)) n = sizeof(buf);
+        cart_read(buf, off, n);
+        for (u32 k = pos + 16; k < pos + 24; k++)
+            if (k >= off && k < off + n) buf[k - off] = 0;
+        c = crc32(c, buf, n);
+        off += n;
+    }
+
+    tf_integrity = ((u32)c == want) ? 0 : 1;
+    snprintf(integ_msg, sizeof(integ_msg), "suma %08x esperada %08x  tamano %u  marca %u",
+             (unsigned)c, (unsigned)want, (unsigned)len, (unsigned)pos);
 }
 
 /* ---------------------------------------------------------------- avisos a la Pi por la DIMM
@@ -612,10 +643,26 @@ static void *mbox_thread(void *arg)
             if (host_go_seen()) { tf_di_unlock(); tf_reboot("la Pi ha mandado el juego"); }
         }
         tf_di_unlock();
-        /* Aviso de vida (tipo 3, en +0x00) en cuanto la zona de la DIMM esta lista: si la Pi no lo ve tras mandar el
-         * menu (p. ej. al encender, con la Triforce aun arrancando: pantalla negra), lo vuelve a mandar. */
+        /* Aviso de vida (tipo 3, en +0x00) en cuanto la zona de la DIMM esta lista y la imagen comprobada: juego =
+         * tf_integrity, y en los ajustes un numero de este arranque (la Pi lo distingue del aviso del arranque
+         * anterior, que sigue en la DIMM con el mismo numero de envio). */
         static int hello_sent;
-        if (!hello_sent && bz_st == 1) hello_sent = tf_host_post(3, 0, 0) == 0;
+        if (!hello_sent && bz_st == 1 && tf_integrity >= 0) hello_sent = tf_host_post(3, (u32)tf_integrity, 0) == 0;
+        /* Latido (+0x180, "TFHB" + numero + contador + tf_integrity) cada segundo: al encender, la Pi da el menu
+         * por vivo cuando ve cambiar el contador (lo que quedo del arranque anterior no cambia) y lee el estado. */
+        static u64 hb_t;
+        static u32 hb_n;
+        if (bz_st == 1 && bz_base >= 0x2000 && tf_integrity >= 0 && ticks_to_millisecs(gettime() - hb_t) >= 1000) {
+            static u32 hb[8] __attribute__((aligned(32)));
+            hb_t = gettime();
+            hb[0] = 0x54464842;   /* TFHB */
+            hb[1] = (tf_config_ram && cfg_len >= 64) ? *(u32 *)(tf_config_ram + 60) : 0;
+            hb[2] = ++hb_n;
+            hb[3] = (u32)tf_integrity;
+            tf_di_lock();
+            di_write(bz_base - 0x1000 + 0x180, sizeof(hb), hb);
+            tf_di_unlock();
+        }
         usleep(MBOX_PERIOD_US);
     }
     return 0;
@@ -657,11 +704,17 @@ int main(void)
     dimm_ok = dimm_sync();
     LWP_MutexInit(&di_mutex, false);
     load_config();
+    check_integrity();        /* antes del hilo del buzon: lee la DIMM sin cerrojo */
     if (dimm_ok) {
         tf_di_lock();
         dimm_watch();             /* cabecera de referencia */
         tf_di_unlock();
         LWP_CreateThread(&mbox_th, mbox_thread, NULL, mbox_stack, sizeof(mbox_stack), 80);
+    }
+    if (tf_integrity == 1) {
+        /* Imagen estropeada: no se dibuja nada con ella. La Pi lo ve en el aviso, manda otra y escribe TFGO. */
+        tf_host_waiting = 1;
+        fatal_screen("Imagen del menu danada: esperando a que la Pi mande otra", integ_msg);
     }
     tf_audio_init();
     menu_main();
