@@ -195,7 +195,7 @@ static void load_config(void)
  * que el menu escribe ahi (vacia la casilla del buzon) y que la Pi lo lee.
  * Dos registros de 0x80 bytes, big-endian: +0x00 ajustes, +0x80 eleccion.
  *   0 "TFM1", 4 numero que pone la Pi en los ajustes (+60) en cada envio, 8 contador, 12 tipo (1 eleccion,
- *   2 ajustes), 16 juego, 20..83 los 64 bytes de ajustes. */
+ *   2 ajustes, 3 aviso de vida al arrancar), 16 juego, 20..83 los 64 bytes de ajustes. */
 static int bz_st; static u32 bz_base; static volatile u32 host_posts;
 #define HOST_REC_MAGIC 0x54464D31u
 int tf_host_post(u32 kind, u32 index, const void *cfg64)
@@ -612,6 +612,10 @@ static void *mbox_thread(void *arg)
             if (host_go_seen()) { tf_di_unlock(); tf_reboot("la Pi ha mandado el juego"); }
         }
         tf_di_unlock();
+        /* Aviso de vida (tipo 3, en +0x00) en cuanto la zona de la DIMM esta lista: si la Pi no lo ve tras mandar el
+         * menu (p. ej. al encender, con la Triforce aun arrancando: pantalla negra), lo vuelve a mandar. */
+        static int hello_sent;
+        if (!hello_sent && bz_st == 1) hello_sent = tf_host_post(3, 0, 0) == 0;
         usleep(MBOX_PERIOD_US);
     }
     return 0;

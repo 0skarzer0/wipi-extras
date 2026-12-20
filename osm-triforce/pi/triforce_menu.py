@@ -57,6 +57,13 @@ MAILBOX_FROM_TOP = 0x700000
 HOST_AREA_BELOW_MAILBOX = 0x1000
 BOOT_WAIT = 25          # segundos tras el reinicio antes de leer la DIMM (SegaBoot cargando el menu)
 POLL = 0.5
+# Al encender, la NetDIMM contesta antes de que la Triforce acabe de arrancar ("Initializing media board"); si se le
+# manda el menu entonces, se queda en negro (2026-12-20). Tras encender se espera SETTLE_WAIT, y si el menu no deja su
+# aviso de vida (registro tipo 3) en ALIVE_TIMEOUT s desde el reinicio, se vuelve a mandar (hasta MAX_RESENDS veces).
+SETTLE_WAIT = 30
+ALIVE_TIMEOUT = 60
+MAX_RESENDS = 3
+RETRY = "reintentar"
 
 DEFAULTS = dict(last_game_file=None, enable_analog=False, use_filenames=False, disable_sound=False,
                 joy1_calibration=[0x80, 0x80, 0x50, 0xB0, 0x50, 0xB0],
@@ -254,10 +261,12 @@ def save_config_record(ip, s, cfg):
     print("Ajustes guardados")
 
 
-def wait_selection(ip, games, s, nonce, head):
+def wait_selection(ip, games, s, nonce, head, watch=False):
     """Espera a que el menu deje la eleccion en la DIMM; devuelve el juego, o None si la DIMM ya tiene otra cosa
-    (p. ej. se ha mandado un juego desde la web)."""
+    (p. ej. se ha mandado un juego desde la web). Con watch, devuelve RETRY si el menu no da senales de vida."""
     netdimm = NetDimm(ip)
+    t0 = time.time()
+    alive = False
     time.sleep(BOOT_WAIT)
     area = host_area(netdimm)
     print(f"Esperando la eleccion en la DIMM (0x{area:08X})")
@@ -267,6 +276,12 @@ def wait_selection(ip, games, s, nonce, head):
         try:
             data = netdimm.receive_chunk(area, 0x100)
             cfg = parse_record(data[0:0x80], nonce)
+            if not alive and (cfg or parse_record(data[0x80:0x100], nonce)):
+                alive = True
+                print("El menu esta en marcha")
+            if watch and not alive and time.time() - t0 > ALIVE_TIMEOUT:
+                print(f"El menu no da senales de vida en {ALIVE_TIMEOUT} s")
+                return RETRY
             if cfg and cfg[1] == 2 and cfg[0] != last_cfg:
                 last_cfg = cfg[0]
                 save_config_record(ip, s, cfg[3])
@@ -287,6 +302,14 @@ def wait_selection(ip, games, s, nonce, head):
             print(f"Fallo leyendo la DIMM: {e}")
             time.sleep(2.0)
         time.sleep(POLL)
+
+
+def uptime():
+    try:
+        with open("/proc/uptime") as f:
+            return float(f.read().split()[0])
+    except (OSError, ValueError):
+        return 1e9
 
 
 def wait_power_cycle(ip):
@@ -335,7 +358,14 @@ def main():
         s["use_filenames"] = True
     force_players = args.force_players if 1 <= args.force_players <= 4 else 0
 
+    # Recien encendida la Triforce (la Pi arranca con ella, o vuelve tras apagar el mueble): dejarla terminar
+    settle = uptime() < 600
+    resends = 0
     while True:
+        if settle:
+            print(f"Triforce recien encendida: espero {SETTLE_WAIT} s antes de mandar el menu")
+            time.sleep(SETTLE_WAIT)
+            settle = False
         games = game_list(os.path.abspath(args.romdir))
         print(f"{len(games)} juegos de Triforce")
         nonce = random.randint(1, 0xFFFFFFFF)
@@ -347,9 +377,14 @@ def main():
             netdimm = NetDimm(args.ip, log=print if args.verbose else None)
             netdimm.send(image, disable_crc_check=True)
             netdimm.reboot()
-            game = wait_selection(args.ip, games, s, nonce, image[:32])
+            game = wait_selection(args.ip, games, s, nonce, image[:32], watch=resends < MAX_RESENDS)
         except NetDimmException as e:
             print(f"Fallo con la NetDIMM: {e}")
+        if game == RETRY:
+            resends += 1
+            print(f"Vuelvo a mandar el menu ({resends}/{MAX_RESENDS})")
+            continue
+        resends = 0
         if game is not None:
             launch_game(args.ip, game, nonce)
         if not args.persistent:
@@ -357,6 +392,7 @@ def main():
         if game is not None:
             print("Esperando a que se apague el mueble para volver a mandar el menu...")
             wait_power_cycle(args.ip)
+            settle = True
         else:
             time.sleep(5)
 
