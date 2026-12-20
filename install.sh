@@ -11,6 +11,9 @@
 #   sudo ./install.sh triforce  menú en pantalla para las DIMM marcadas "Sega Triforce" (hace falta
 #                               osm-triforce/build/menu-base.bin, que no está en el repo: ver osm-triforce/README.md)
 #   sudo ./install.sh undo-triforce  quita el paso al menú de Triforce
+#   sudo ./install.sh dimm-alias  servicio que sigue a la NetDIMM de la Triforce cuando Mario Kart le cambia la IP
+#                               (10.0.0.3 -> 192.168.29.150): ver osm-triforce/pi/dimm_alias.sh
+#   sudo ./install.sh undo-dimm-alias  quita ese servicio
 #
 # Se puede repetir sin miedo (por ejemplo tras actualizar WiPi): guarda los originales solo la primera vez.
 set -e
@@ -87,6 +90,35 @@ undo_triforce() {
     python3 osm-triforce/pi/patch_netdimm_menu.py "$NB/scripts/netdimm_menu.py" --undo
 }
 
+install_dimm_alias() {
+    echo "== Servicio dimm-alias"
+    cp osm-triforce/pi/dimm_alias.sh "$PIFORCE/dimm_alias.sh"
+    chmod +x "$PIFORCE/dimm_alias.sh"
+    cat > /etc/systemd/system/dimm-alias.service <<EOF2
+[Unit]
+Description=Sigue a la NetDIMM de la Triforce cuando un juego le cambia la IP (wipi-extras)
+After=network.target
+
+[Service]
+ExecStart=/bin/sh $PIFORCE/dimm_alias.sh 10.0.0.3 192.168.29.150 192.168.29.1/24 eth0
+Restart=always
+
+[Install]
+WantedBy=multi-user.target
+EOF2
+    systemctl daemon-reload
+    systemctl enable dimm-alias.service
+    systemctl restart dimm-alias.service
+}
+
+undo_dimm_alias() {
+    echo "== Sin servicio dimm-alias"
+    systemctl disable --now dimm-alias.service 2>/dev/null || true
+    rm -f /etc/systemd/system/dimm-alias.service
+    systemctl daemon-reload
+    ip addr del 192.168.29.1/24 dev eth0 2>/dev/null || true
+}
+
 undo_vmu() {
     echo "== wipiloader.py original"
     [ -e "$PIFORCE/wipiloader.py.orig" ] && cp -p "$PIFORCE/wipiloader.py.orig" "$PIFORCE/wipiloader.py" && echo "restaurado"
@@ -102,6 +134,8 @@ case "$1" in
     undo-vcard) undo_vcard ;;
     triforce) install_triforce ;;
     undo-triforce) undo_triforce ;;
-    *) sed -n 2,17p "$0"; exit 1 ;;
+    dimm-alias) install_dimm_alias ;;
+    undo-dimm-alias) undo_dimm_alias ;;
+    *) sed -n 2,20p "$0"; exit 1 ;;
 esac
 echo "Hecho."

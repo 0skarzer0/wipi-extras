@@ -56,6 +56,13 @@ DIMM por DI (la posición en la DIMM es la del fichero). Formato del bloque: cab
 - **Tras un cuelgue**, apagar y encender solo la Triforce deja pantalla negra después de "Initializing media board";
   reiniciando a la vez la Pi y la Triforce sale el error 31 (NetDIMM sin juego) y todo vuelve a ir. Sin investigar.
 - El error 31 ("This game is not acceptable by main board") al encender sin juego por defecto es normal.
+- **Mario Kart Arcade GP cambia la IP de la NetDIMM a 192.168.29.150** al arrancar, aunque LINK esté en OFF, y la
+  web dice "No dimms available". Arreglo sin tocar el juego: `sudo ./install.sh dimm-alias` instala un servicio
+  (`pi/dimm_alias.sh`) que da a la Pi la dirección 192.168.29.1 en el cable y, mientras la NetDIMM conteste en
+  192.168.29.150, redirige allí lo que vaya a 10.0.0.3 (iptables). La web, el wipiloader y el menú no se enteran.
+  Probado el 2026-12-20: con Mario Kart en marcha la Pi lee la NetDIMM por 10.0.0.3.
+- **Mario Kart E20 (Wheel error):** se quita en su menú de test, Game Options: STEERING POWER OFF y CAMERA OFF (con
+  GAME MODE NON CARD GAME). Falta ver si se conserva tras cargar otro juego.
 - Plan B si hiciera falta (información de foros, sin comprobar aquí): reiniciar la placa con un relé desde un GPIO de
   la Pi (`relaymode` de WiPi); se citan firmware 4.01/4.02 y puentes JP1 1-2, JP2 1-2, JP3 2-3 en la NetDIMM.
 
