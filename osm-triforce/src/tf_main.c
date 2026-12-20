@@ -464,7 +464,7 @@ static bool bz_exec(void) { return di_imm((bz_param << 8) | 0xAB, 0, 4); }
  *   4 = fijar base (datos+0)              respuesta: +4 estado
  *   5 = leer 32 bits en base + datos+0    respuesta: +4 estado, +8 valor
  *   6 = escribir datos+4 en base + datos+0  respuesta: +4 estado
- *   2, 3 = sin respuesta (Sega solo guarda la orden); el resto, la cabecera sola.
+ *   el resto (2, 3, 7...), la cabecera sola, como el MAME (sin contestar la 2 no llega la 7 de reinicio).
  * La Pi (netdimm.py) siempre usa 32 bits y no mira el estado; peek_memory/poke_memory miran los 24 bits bajos. */
 static u32 bz_vbase;
 static void mbox_handle(void)
@@ -472,7 +472,7 @@ static void mbox_handle(void)
     u8 id = bz_buf[2], fl = bz_buf[3];
     memset(bz_rsp, 0, 32);
     bz_rsp[0] = bz_buf[0]; bz_rsp[1] = bz_buf[1]; bz_rsp[2] = id; bz_rsp[3] = fl | 0x80;
-    int reboot = 0, answer = 1;
+    int reboot = 0;
     u32 off = le32(bz_buf + 4);
     if (fl & 0x7F) {
         memcpy(bz_last, bz_buf, 16);
@@ -496,11 +496,12 @@ static void mbox_handle(void)
     } else {
         memcpy(bz_last, bz_buf, 16);
         bz_other++;
-        if (id == 2 || id == 3) answer = 0;
+        /* 2 y 3: Mario Kart no contesta, pero el MAME si (cabecera sola) y es el que se reinicia al recibir un juego.
+         * En la placa, sin contestar la 2 nunca llega la 7 (2026-12-20). */
         /* orden 7: la Pi va a enviar un juego. Como el MAME (probado): contestar y reiniciar */
         if (id == 7) reboot = 1;
     }
-    if (answer) {
+    {
         for (int t = 0; t < 3; t++) {     /* casilla de respuestas libre (en la placa la NetDIMM no la vacia: pocos intentos) */
             bz_exec();
             memset(bz_buf, 0, 32);
