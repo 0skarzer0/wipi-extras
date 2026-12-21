@@ -61,23 +61,13 @@ MAILBOX_FROM_TOP = 0x700000
 HOST_AREA_BELOW_MAILBOX = 0x1000
 BOOT_WAIT = 25          # segundos tras el reinicio antes de leer la DIMM (SegaBoot cargando el menu)
 POLL = 0.5
-# Al encender (2026-12-21, en la placa): la NetDIMM conserva la imagen y la Triforce arranca sola lo que tenga, tras
-# "Initializing media board" (el error 31 solo sale con la DIMM vacia). Si ya es el menu, no se manda nada: se lee
-# de la DIMM su numero de envio y su lista de juegos y se espera su eleccion (ADOPT_WAIT s tras encender, para no
-# estorbar el arranque). Si es otra cosa, se manda el menu a los SETTLE_WAIT s. Mandar mientras la Triforce arranca
-# la deja en negro, y un menu ya en marcha (o caido) no se reinicia con la orden de la NetDIMM: por eso no se
-# reenvia nunca por falta de senales de vida (MAX_RESENDS = 0); el aviso (tipo 3) solo se apunta en el registro.
-#
-# Y la causa de fondo (2026-12-21): la memoria de la NetDIMM es RAM normal y al apagar conserva casi todo, con bits
-# cambiados. Los juegos van con CRC y al encender no pasan la comprobacion: error 31. El menu iba sin CRC (como en
-# NAOMI) y la Triforce arrancaba la imagen estropeada (caidas en FreeType). Ahora va con CRC, y al encender se espera a
-# que la NetDIMM acabe de comprobarlo (CRC_WAIT como mucho): INVALID = error 31 en pantalla, se manda el menu a los
-# ERR31_MARGIN s; VALID = la imagen esta bien y la Triforce la arranca (si es el menu se adopta; si es un juego, se
-# manda el menu a los SETTLE_WAIT s). DISABLED (menu viejo, sin CRC): no se puede saber; como un juego.
-ADOPT_WAIT = 30
-SETTLE_WAIT = 120
+# Al encender (2026-12-21, en la placa): la NetDIMM conserva la imagen con bits cambiados y la Triforce arranca sola
+# lo que tenga. Si la NetDIMM la rechaza (error 31 en pantalla; info() da STATUS_INVALID), la Pi manda el menu a los
+# ERR31_MARGIN s, como se hacia a mano desde la web. En cualquier otro caso no se toca nada: mandar mientras la
+# Triforce arranca la deja en negro, y un menu estropeado y colgado no se reinicia por red. Se probo a mandar el menu
+# con CRC (al encender siempre daba error 31) y a que el menu se comprobara a si mismo, pero con CRC la NetDIMM no
+# acepta un juego lanzado desde el menu, y el dano a veces cae en el codigo que tendria que comprobarlo.
 CRC_WAIT = 180
-HELLO_WAIT = 60
 ERR31_MARGIN = 5
 ALIVE_TIMEOUT = 60
 MAX_RESENDS = 0
@@ -284,32 +274,6 @@ def save_config_record(ip, s, cfg):
     print("Ajustes guardados")
 
 
-def menu_in_dimm(ip, base_len):
-    """Si la DIMM tiene un menu de Triforce (de cualquier compilacion): (numero de envio, [(nombre, serie)], cabecera).
-    Si no, None."""
-    try:
-        netdimm = NetDimm(ip)
-        data = netdimm.receive_chunk(0, base_len + 0x10000)
-        pos = data.find(menu_data.MAGIC)
-        if pos < 0:
-            return None
-        cfg_off, cfg_len = struct.unpack(">II", data[pos + 8:pos + 16])
-        if not (pos < cfg_off < MIN_IMAGE and 64 <= cfg_len):
-            return None
-        cfg = netdimm.receive_chunk(cfg_off, 64)
-        size, count = struct.unpack(">II", cfg[0:8])
-        nonce = struct.unpack(">I", cfg[60:64])[0]
-        if size != 64 or count > 1000 or 64 + 136 * count > cfg_len:
-            return None
-        gl = netdimm.receive_chunk(cfg_off + 64, 136 * count) if count else b""
-        names = [(gl[i:i + 128].split(b"\0")[0].decode("utf-8", "replace"), gl[i + 128:i + 132])
-                 for i in range(0, 136 * count, 136)]
-        return nonce, names, data[:32]
-    except (NetDimmException, struct.error, OSError) as e:
-        print(f"No he podido leer la DIMM: {e}")
-        return None
-
-
 def crc_status_after_boot(ip):
     """Estado del CRC de la imagen de la DIMM cuando la NetDIMM termina de comprobarlo al encender."""
     t0 = time.time()
@@ -326,40 +290,6 @@ def crc_status_after_boot(ip):
             print(f"No he podido leer el estado de la DIMM: {e}")
         time.sleep(2.0)
     return last
-
-
-def read_heartbeat(ip):
-    """Latido del menu (+0x180): (numero, contador, estado) o None."""
-    try:
-        netdimm = NetDimm(ip)
-        rec = netdimm.receive_chunk(host_area(netdimm) + 0x180, 0x20)
-    except NetDimmException:
-        return None
-    if rec[0:4] != b"TFHB":
-        return None
-    return struct.unpack(">III", rec[4:16])
-
-
-def wait_heartbeat(ip, nonce):
-    """Espera a que el menu con este numero de senales de vida (el contador del latido cambia; lo que quedo del
-    arranque anterior no cambia). Devuelve su estado (0 imagen bien, 1 estropeada, 2 sin suma) o None si no llega
-    en HELLO_WAIT s."""
-    t0 = time.time()
-    first = read_heartbeat(ip)
-    while time.time() - t0 < HELLO_WAIT:
-        time.sleep(1.0)
-        hb = read_heartbeat(ip)
-        if hb and hb[0] == nonce and (first is None or hb[1] != first[1]):
-            state = min(hb[2], 2)
-            print(f"Latido del menu: {('imagen bien', 'imagen estropeada', 'sin suma')[state]}")
-            return state
-    return None
-
-
-def clear_records(ip):
-    """Borra eleccion, TFGO y % (+0x80..+0x120) de una vez anterior con el mismo numero (menu que ya estaba)."""
-    netdimm = NetDimm(ip)
-    netdimm.send_chunk(host_area(netdimm) + 0x80, bytes(0xA0))
 
 
 def wait_selection(ip, games, s, nonce, head, watch=False):
@@ -491,51 +421,21 @@ def main():
     except OSError:
         pass
     resends = 0
-    replace_nonce = None
     while True:
         games = game_list(os.path.abspath(args.romdir))
         if settle:
             settle = False
             status = crc_status_after_boot(args.ip)
-            stale = None
             if status in (CRCStatusEnum.STATUS_INVALID, CRCStatusEnum.STATUS_BAD_MEMORY):
                 print(f"La imagen de la DIMM no pasa el CRC (error 31): mando el menu a los {ERR31_MARGIN} s")
                 time.sleep(ERR31_MARGIN)
             else:
-                with open(args.exe, "rb") as f:
-                    base_len = len(f.read())
-                time.sleep(ADOPT_WAIT)
-                stale = menu_in_dimm(args.ip, base_len)
-            if stale:
-                nonce, names, head = stale
-                state = wait_heartbeat(args.ip, nonce)
-                if state in (0, 2):
-                    print(f"La DIMM ya tiene el menu ({len(names)} juegos, numero {nonce:08x}) y "
-                          f"{'esta bien' if state == 0 else 'no lleva suma (de antes)'}: no lo mando")
-                    byname = {(g[1].encode("utf-8")[:127].decode("utf-8", "replace"), g[2]): g for g in games}
-                    mapped = [byname.get(n) for n in names]
-                    game = None
-                    try:
-                        clear_records(args.ip)
-                        game = wait_selection(args.ip, mapped, s, nonce, head)
-                    except NetDimmException as e:
-                        print(f"Fallo con la NetDIMM: {e}")
-                    if game is not None:
-                        launch_game(args.ip, game, nonce)
-                        if not args.persistent:
-                            return 0
-                        print("Esperando a que se apague el mueble para volver a mandar el menu...")
-                        wait_power_cycle(args.ip)
-                        settle = True
-                    elif not args.persistent:
-                        return 0
-                    continue
-                why = "esta estropeado" if state == 1 else f"no da senales de vida en {HELLO_WAIT} s"
-                print(f"El menu de la DIMM {why}: mando otro y le pido que se reinicie (TFGO)")
-                replace_nonce = nonce
-            elif status not in (CRCStatusEnum.STATUS_INVALID, CRCStatusEnum.STATUS_BAD_MEMORY):
-                print(f"La DIMM no tiene el menu ({status}): lo mando dentro de {SETTLE_WAIT} s")
-                time.sleep(SETTLE_WAIT)
+                print(f"Al encender la DIMM da {status}: la Triforce arranca lo que tiene, no mando nada")
+                if not args.persistent:
+                    return 0
+                wait_power_cycle(args.ip)
+                settle = True
+                continue
         print(f"{len(games)} juegos de Triforce")
         nonce = random.randint(1, 0xFFFFFFFF)
         image = build_menu(games, s, args, force_players, nonce)
@@ -544,16 +444,9 @@ def main():
         try:
             print("Mandando el menu a la NetDIMM...")
             netdimm = NetDimm(args.ip, log=print if args.verbose else None)
-            # Sin CRC de la NetDIMM: con CRC, mientras el menu corre la NetDIMM no acepta otro juego (2026-12-21);
-            # la imagen estropeada al apagar la detecta el propio menu con su suma (menu_data.build).
+            # Sin CRC: con CRC, mientras el menu corre la NetDIMM no acepta un juego lanzado desde el (2026-12-21)
             netdimm.send(image, disable_crc_check=True)
-            # La orden de reinicio cierra la carga en la NetDIMM: sin ella, el SegaBoot se queda en "Loading a game
-            # program 0%" (2026-12-21). Al menu en marcha no le llega, por eso ademas TFGO con su numero.
             netdimm.reboot()
-            if replace_nonce is not None:
-                time.sleep(1.0)
-                send_go(args.ip, replace_nonce)
-                replace_nonce = None
             game = wait_selection(args.ip, games, s, nonce, image[:32], watch=resends < MAX_RESENDS)
         except NetDimmException as e:
             print(f"Fallo con la NetDIMM: {e}")

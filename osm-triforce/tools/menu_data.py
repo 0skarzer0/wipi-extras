@@ -148,12 +148,7 @@ def build(base, games, settings=None, thumbs=None, fallback_font=None):
     out = bytes(base) + b"\0" * (cfg_off - len(base)) + cfg
     if thumbs:
         out += b"\0" * (thumbs_off - len(out)) + thumbs_blob(thumbs, thumbs_off)
-    # Suma de la imagen (tf_menu_slot[4..6]): tamano, CRC32 con esos 8 bytes a cero, y la posicion de la marca. El
-    # menu la comprueba al arrancar: al encender, la DIMM conserva la imagen con bits cambiados (2026-12-21).
-    out = bytearray(out) + bytes(-len(out) % 32)   # el menu lee la DIMM en bloques de 32
-    struct.pack_into(">III", out, pos + 16, 0, 0, pos)
-    struct.pack_into(">II", out, pos + 16, len(out), zlib.crc32(bytes(out)) & 0xFFFFFFFF)
-    return bytes(out)
+    return out
 
 
 def main():
