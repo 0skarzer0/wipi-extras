@@ -51,15 +51,13 @@ Se sustituyeron los logos por capturas de partida en las dos cabinas (.250 y .25
 ## Triforce (2026-12-21)
 
 El menú de Triforce (`osm-triforce`) lee el mismo `romsinfo.csv`. Ninguna base de miniaturas tiene Triforce
-(libretro-thumbnails no tiene el sistema y MAME no lo emula jugable; Arcade Database y Sega Retro no dejan bajar
-de forma automática), así que `mapa-triforce.tsv` usa:
+(libretro-thumbnails no tiene el sistema y MAME no lo emula jugable; Arcade Database y Sega Retro no dejan bajar de
+forma automática), así que las capturas de partida de los seis juegos comerciales las puso el usuario
+(`mapa-triforce.tsv`: rom y nombre del PNG; F-Zero GX Triforce y MAME 2003 ya tenían la suya).
 
-- **Versiones de GameCube** de libretro-thumbnails (`Nintendo_-_GameCube`): Virtua Striker 2002 (el mismo juego) y
-  F-Zero GX para F-Zero AX y Monster Ride (mismo motor; una región distinta para cada uno, y distinta de la que ya
-  usaba F-Zero GX Triforce).
-- **Mario Kart Arcade GP:** captura de su demo en Dolphin (2609b, `-u` con carpeta propia), sacada con
-  `PrintWindow` de la ventana de imagen.
 - Recorte de bordes negros y 320 px de ancho con PIL en la Pi; se aplican con
-  `sudo python3 set_csv_images.py mapa.tsv carpeta --apply`.
-- Sin captura todavía: **Mario Kart Arcade GP 2** (en Dolphin se para en CAMERA ERROR) y **Virtua Striker 4
-  Ver.2006** (en Dolphin pide actualizar el firmware desde el test); los dos necesitan pulsar botones en el test.
+  `sudo python3 set_csv_images.py mapa.tsv carpeta --apply --replace --force-csv`.
+- Si no hubiera capturas: las versiones de GameCube de libretro-thumbnails (`Nintendo_-_GameCube`) sirven para
+  Virtua Striker 2002 (mismo juego) y, como aproximación, F-Zero GX para F-Zero AX; Mario Kart Arcade GP llega a la
+  demo en Dolphin. Mario Kart Arcade GP 2 (CAMERA ERROR) y Virtua Striker 4 (pide actualizar el firmware) se paran
+  en Dolphin sin pulsar botones en el test.
