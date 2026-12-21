@@ -55,7 +55,8 @@ El menú de Triforce (`osm-triforce`) lee el mismo `romsinfo.csv`. Ninguna base 
 forma automática), así que las capturas de partida de los seis juegos comerciales las puso el usuario
 (`mapa-triforce.tsv`: rom y nombre del PNG; F-Zero GX Triforce y MAME 2003 ya tenían la suya).
 
-- Recorte de bordes negros y 320 px de ancho con PIL en la Pi; se aplican con
+- Recorte de bordes negros y 320 px de ancho con PIL en la Pi (las panorámicas, F-Zero AX y Monster Ride, se
+  recortan además por los lados a 4:3, 320x240); se aplican con
   `sudo python3 set_csv_images.py mapa.tsv carpeta --apply --replace --force-csv`.
 - Si no hubiera capturas: las versiones de GameCube de libretro-thumbnails (`Nintendo_-_GameCube`) sirven para
   Virtua Striker 2002 (mismo juego) y, como aproximación, F-Zero GX para F-Zero AX; Mario Kart Arcade GP llega a la
