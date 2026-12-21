@@ -547,13 +547,13 @@ def main():
             # Sin CRC de la NetDIMM: con CRC, mientras el menu corre la NetDIMM no acepta otro juego (2026-12-21);
             # la imagen estropeada al apagar la detecta el propio menu con su suma (menu_data.build).
             netdimm.send(image, disable_crc_check=True)
+            # La orden de reinicio cierra la carga en la NetDIMM: sin ella, el SegaBoot se queda en "Loading a game
+            # program 0%" (2026-12-21). Al menu en marcha no le llega, por eso ademas TFGO con su numero.
+            netdimm.reboot()
             if replace_nonce is not None:
-                # el menu que habia no recibe la orden de reinicio de la NetDIMM, pero si TFGO con su numero
                 time.sleep(1.0)
                 send_go(args.ip, replace_nonce)
                 replace_nonce = None
-            else:
-                netdimm.reboot()
             game = wait_selection(args.ip, games, s, nonce, image[:32], watch=resends < MAX_RESENDS)
         except NetDimmException as e:
             print(f"Fallo con la NetDIMM: {e}")
